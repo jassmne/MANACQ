@@ -9,6 +9,8 @@ const {
   computeStockStatus,
   getEffectiveMaxQty,
   getTimeWindowAvailability,
+  studentCanAccessLab,
+  instructorCanAccessLab,
   getInstructorLabIds,
   getInstructorMembership,
   logAudit,
@@ -100,7 +102,7 @@ router.get('/', authenticate, (req, res) => {
 
   const sql = `
     SELECT i.*,
-           l.name AS lab_name, l.code AS lab_code, l.building AS lab_building, l.room AS lab_room,
+           l.name AS lab_name, l.code AS lab_code, l.department AS lab_department, l.building AS lab_building, l.room AS lab_room,
            l.operating_open, l.operating_close, l.return_buffer_minutes,
            l.pickup_window_before_minutes, l.pickup_grace_minutes, l.max_qty_per_request,
            (SELECT COUNT(*) FROM item_attachments a WHERE a.item_id = i.id) AS attachment_count
@@ -113,24 +115,23 @@ router.get('/', authenticate, (req, res) => {
   const wStart = window_start ? String(window_start) : null;
   const wEnd = window_end ? String(window_end) : null;
 
-  const rows = db
-    .prepare(sql)
-    .all(...params)
-    .map((row) => {
-      const inCharges = db
-        .prepare(
-          `SELECT u.full_name, m.role
-           FROM lab_memberships m
-           JOIN users u ON u.id = m.instructor_id
-           WHERE m.lab_id = ? AND m.status = 'active'
-           ORDER BY CASE WHEN m.role = 'primary' THEN 0 ELSE 1 END`
-        )
-        .all(row.lab_id);
-      return {
-        ...formatItem(row, wStart, wEnd),
-        in_charges: inCharges,
-      };
-    });
+  const rawRows = db.prepare(sql).all(...params);
+  const scopedRows =
+    req.user.role === 'student' ? rawRows.filter((row) => studentCanAccessLab(req.user, row)) : rawRows;
+
+  const allInstructors = db
+    .prepare(`SELECT id, full_name, role, department FROM users WHERE role = 'instructor' AND is_verified = 1 ORDER BY full_name ASC`)
+    .all();
+
+  const rows = scopedRows.map((row) => {
+    const inCharges = allInstructors
+      .filter((u) => instructorCanAccessLab(u, row))
+      .map((u) => ({ full_name: u.full_name, role: 'instructor' }));
+    return {
+      ...formatItem(row, wStart, wEnd),
+      in_charges: inCharges,
+    };
+  });
 
   const categories = [...new Set(rows.map((r) => r.category).filter(Boolean))].sort();
   return res.json({ items: rows, categories });
@@ -143,7 +144,7 @@ router.get('/:id', authenticate, (req, res) => {
   const item = db
     .prepare(
       `SELECT i.*,
-              l.name AS lab_name, l.code AS lab_code, l.building AS lab_building, l.room AS lab_room,
+              l.name AS lab_name, l.code AS lab_code, l.department AS lab_department, l.building AS lab_building, l.room AS lab_room,
               l.operating_open, l.operating_close, l.return_buffer_minutes,
               l.pickup_window_before_minutes, l.pickup_grace_minutes, l.max_qty_per_request
        FROM inventory_items i
@@ -160,6 +161,8 @@ router.get('/:id', authenticate, (req, res) => {
     }
   } else if (!item.is_active) {
     return res.status(404).json({ error: 'Item is not available.' });
+  } else if (!studentCanAccessLab(req.user, item)) {
+    return res.status(403).json({ error: 'This item belongs to another college laboratory.' });
   }
 
   const attachments = db
@@ -173,13 +176,10 @@ router.get('/:id', authenticate, (req, res) => {
     .all(itemId);
 
   const inCharges = db
-    .prepare(
-      `SELECT u.full_name, u.email, m.role
-       FROM lab_memberships m
-       JOIN users u ON u.id = m.instructor_id
-       WHERE m.lab_id = ? AND m.status = 'active'`
-    )
-    .all(item.lab_id);
+    .prepare(`SELECT full_name, email, role, department FROM users WHERE role = 'instructor' AND is_verified = 1 ORDER BY full_name ASC`)
+    .all()
+    .filter((u) => instructorCanAccessLab(u, item))
+    .map((u) => ({ full_name: u.full_name, email: u.email, role: 'instructor' }));
 
   let movements = [];
   let repairs = [];

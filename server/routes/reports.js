@@ -80,8 +80,8 @@ router.get('/:type', authenticate, requireRole('instructor'), (req, res) => {
     const rows = db
       .prepare(
         `SELECT r.request_code, l.name AS laboratory, u.student_id, u.full_name AS student_name,
-                u.program_section, u.warning_count AS school_wide_warnings, u.eligibility_status,
-                i.name AS item_name, r.quantity, r.returned_qty, r.return_deadline_at, r.handled_by_name
+                u.program_section, i.name AS item_name, r.quantity, r.returned_qty,
+                r.return_deadline_at, r.handled_by_name
          FROM borrow_requests r
          JOIN laboratories l ON l.id = r.lab_id
          JOIN inventory_items i ON i.id = r.item_id

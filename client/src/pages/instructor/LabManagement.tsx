@@ -1,15 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Plus,
   Settings,
   Users,
   Edit3,
-  UserPlus,
-  Crown,
   Trash2,
-  Check,
-  X,
   Building2,
   CalendarDays,
   Clock,
@@ -19,7 +14,6 @@ import {
 import { apiRequest } from '../../lib/api';
 import { LabMember, LabSession, Laboratory } from '../../types';
 import { useAuth } from '../../context/AuthContext';
-import { StatusBadge } from '../../components/StatusBadge';
 import { Modal } from '../../components/Modal';
 import { CHMSU_SECTION_GROUPS } from '../../lib/chmsuOptions';
 
@@ -33,7 +27,7 @@ function formatHHMM(hhmm?: string) {
 }
 
 export const LabManagement: React.FC = () => {
-  const { refreshUser, policy } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [labs, setLabs] = useState<Laboratory[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -46,13 +40,14 @@ export const LabManagement: React.FC = () => {
     code: '',
     building: '',
     room: '',
-    lab_type: 'Chemistry',
+    lab_type: '',
+    department: user?.department || 'College of Arts and Sciences (CAS)',
     description: '',
     operating_open: '07:00',
     operating_close: '21:00',
   });
 
-  // Operating Hours & Schedule Settings Modal (NO fixed 5PM return or borrowing cutoff!)
+  // Operating Hours & Schedule Settings Modal
   const [settingsLab, setSettingsLab] = useState<Laboratory | null>(null);
   const [settingsForm, setSettingsForm] = useState({
     operating_open: '07:00',
@@ -61,7 +56,6 @@ export const LabManagement: React.FC = () => {
     pickup_window_before_minutes: 15,
     pickup_grace_minutes: 10,
     max_qty_per_request: 10,
-    warning_policy_note: '',
   });
 
   // Lab Schedule / Sessions Modal
@@ -75,16 +69,11 @@ export const LabManagement: React.FC = () => {
     end_time: '21:00',
   });
 
-  // Members & Join Requests Modal
+  // Department Instructors Modal
   const [membersLab, setMembersLab] = useState<Laboratory | null>(null);
   const [members, setMembers] = useState<LabMember[]>([]);
-  const [myRole, setMyRole] = useState<'primary' | 'co_in_charge'>('co_in_charge');
 
-  // Join Request Modal
-  const [joinTarget, setJoinTarget] = useState<Laboratory | null>(null);
-  const [joinNote, setJoinNote] = useState('');
-
-  // Remove Laboratory Modal (Primary In-charge only)
+  // Remove Laboratory Modal
   const [deleteTarget, setDeleteTarget] = useState<Laboratory | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -111,7 +100,8 @@ export const LabManagement: React.FC = () => {
       code: '',
       building: '',
       room: '',
-      lab_type: 'Chemistry',
+      lab_type: '',
+      department: user?.department || 'College of Arts and Sciences (CAS)',
       description: '',
       operating_open: '07:00',
       operating_close: '21:00',
@@ -127,6 +117,7 @@ export const LabManagement: React.FC = () => {
       building: lab.building,
       room: lab.room,
       lab_type: lab.lab_type,
+      department: lab.department || user?.department || 'College of Arts and Sciences (CAS)',
       description: lab.description || '',
       operating_open: lab.operating_open,
       operating_close: lab.operating_close,
@@ -158,7 +149,6 @@ export const LabManagement: React.FC = () => {
       pickup_window_before_minutes: lab.pickup_window_before_minutes ?? 15,
       pickup_grace_minutes: lab.pickup_grace_minutes ?? 10,
       max_qty_per_request: lab.max_qty_per_request ?? 10,
-      warning_policy_note: lab.warning_policy_note || '',
     });
   };
 
@@ -212,67 +202,6 @@ export const LabManagement: React.FC = () => {
     setMembersLab(lab);
     const res = await apiRequest(`/api/labs/${lab.id}/members`);
     setMembers(res.members || []);
-    setMyRole(res.my_role);
-  };
-
-  const handleDecideJoin = async (membershipId: number, decision: 'approve' | 'reject') => {
-    if (!membersLab) return;
-    try {
-      const res = await apiRequest(`/api/labs/${membersLab.id}/members/${membershipId}/decide`, {
-        method: 'POST',
-        body: JSON.stringify({ decision }),
-      });
-      flash('ok', res.message);
-      await openMembers(membersLab);
-      loadLabs();
-    } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Action failed.');
-    }
-  };
-
-  const handleRemoveMember = async (membershipId: number) => {
-    if (!membersLab || !window.confirm('Remove this co-in-charge from the laboratory?')) return;
-    try {
-      const res = await apiRequest(`/api/labs/${membersLab.id}/members/${membershipId}`, { method: 'DELETE' });
-      flash('ok', res.message);
-      await openMembers(membersLab);
-      loadLabs();
-    } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Failed to remove member.');
-    }
-  };
-
-  const handleTransferPrimary = async (membershipId: number, name: string) => {
-    if (!membersLab || !window.confirm(`Transfer Primary In-charge role of ${membersLab.name} to ${name}?`)) return;
-    try {
-      const res = await apiRequest(`/api/labs/${membersLab.id}/transfer-primary`, {
-        method: 'POST',
-        body: JSON.stringify({ membership_id: membershipId }),
-      });
-      flash('ok', res.message);
-      await openMembers(membersLab);
-      await loadLabs();
-      await refreshUser();
-    } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Transfer failed.');
-    }
-  };
-
-  const handleRequestJoin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!joinTarget) return;
-    try {
-      const res = await apiRequest(`/api/labs/${joinTarget.id}/join`, {
-        method: 'POST',
-        body: JSON.stringify({ request_note: joinNote }),
-      });
-      flash('ok', res.message);
-      setJoinTarget(null);
-      setJoinNote('');
-      loadLabs();
-    } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Could not send join request.');
-    }
   };
 
   const handleDeleteLab = async () => {
@@ -292,16 +221,15 @@ export const LabManagement: React.FC = () => {
     }
   };
 
-  const myLabs = labs.filter((l) => l.my_membership?.status === 'active');
-  const otherLabs = labs.filter((l) => l.my_membership?.status !== 'active');
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Laboratory Management &amp; Schedules</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Configure Operating Hours (including evening classes), manage class Sessions, approve join requests, and manage labs.
+            You have immediate access to all laboratories under{' '}
+            <strong className="text-sky-700">{user?.department}</strong>. Configure Operating Hours, manage class
+            Sessions, and update lab details.
           </p>
         </div>
         <button
@@ -315,8 +243,8 @@ export const LabManagement: React.FC = () => {
       {notice && (
         <div
           className={`p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${notice.type === 'ok'
-              ? 'bg-sky-50 text-sky-900 border border-sky-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
+            ? 'bg-sky-50 text-sky-900 border border-sky-200'
+            : 'bg-rose-50 text-rose-800 border border-rose-200'
             }`}
         >
           {notice.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
@@ -324,18 +252,21 @@ export const LabManagement: React.FC = () => {
         </div>
       )}
 
-      {/* My Assigned Laboratories */}
+      {/* Department Laboratories */}
       <div>
-        <h2 className="text-base font-bold text-slate-900 mb-3">My Assigned Laboratories ({myLabs.length})</h2>
+        <h2 className="text-base font-bold text-slate-900 mb-3">
+          {user?.department || 'Department'} Laboratories ({labs.length})
+        </h2>
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading laboratories...</div>
-        ) : myLabs.length === 0 ? (
+        ) : labs.length === 0 ? (
           <div className="bg-white rounded-2xl border border-sky-100 p-8 text-center text-sm text-slate-500">
-            You do not manage any laboratories yet. Create one above or request to join an existing lab below.
+            No laboratories are registered under <strong>{user?.department}</strong> yet. Click{' '}
+            <strong>Create New Laboratory</strong> above to add one.
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-4">
-            {myLabs.map((lab) => (
+            {labs.map((lab) => (
               <div key={lab.id} className="bg-white rounded-2xl border border-sky-100 p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -343,7 +274,11 @@ export const LabManagement: React.FC = () => {
                       <span className="font-mono text-xs font-bold text-sky-600">{lab.code}</span>
                       <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">{lab.name}</h3>
                     </div>
-                    <StatusBadge status={lab.my_membership?.role || 'co_in_charge'} />
+                    {lab.department && (
+                      <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">
+                        {lab.department}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5" /> {lab.building} • Room {lab.room} • {lab.lab_type}
@@ -395,66 +330,17 @@ export const LabManagement: React.FC = () => {
                     onClick={() => openMembers(lab)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-xs font-bold text-sky-700 border border-sky-200"
                   >
-                    <Users className="w-3.5 h-3.5" /> Team ({lab.in_charges.length})
-                    {lab.pending_join_count > 0 && (
-                      <span className="ml-1 px-1.5 rounded-full bg-rose-500 text-white text-[10px]">
-                        +{lab.pending_join_count}
-                      </span>
-                    )}
+                    <Users className="w-3.5 h-3.5" /> Instructors ({lab.in_charges.length})
                   </button>
-                  {lab.my_membership?.role === 'primary' && (
-                    <button
-                      onClick={() => setDeleteTarget(lab)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 border border-rose-200 ml-auto"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Remove
-                    </button>
-                  )}
+                  <button
+                    onClick={() => setDeleteTarget(lab)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 border border-rose-200 ml-auto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
+                  </button>
                 </div>
               </div>
             ))}
-          </div>
-        )}
-      </div>
-
-      {/* Other Campus Laboratories */}
-      <div>
-        <h2 className="text-base font-bold text-slate-900 mb-3">Other Campus Laboratories ({otherLabs.length})</h2>
-        {otherLabs.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-sky-100 p-6 text-sm text-slate-500">
-            You are already an active member of every registered laboratory.
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {otherLabs.map((lab) => {
-              const isPending = lab.my_membership?.status === 'pending';
-              return (
-                <div key={lab.id} className="bg-white rounded-2xl border border-sky-100 p-5 flex flex-col justify-between">
-                  <div>
-                    <div className="text-xs font-mono font-bold text-sky-600">{lab.code}</div>
-                    <h3 className="text-base font-bold text-slate-900 mt-0.5">{lab.name}</h3>
-                    <div className="text-xs text-slate-500 mt-1">
-                      {lab.building} • Room {lab.room} • {formatHHMM(lab.operating_open)}–{formatHHMM(lab.operating_close)}
-                    </div>
-                    <div className="text-xs text-slate-600 mt-2">
-                      Primary In-charge: <strong>{lab.primary_in_charge?.full_name || 'N/A'}</strong>
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-100">
-                    {isPending ? (
-                      <StatusBadge status="pending" className="w-full justify-center py-1.5" />
-                    ) : (
-                      <button
-                        onClick={() => setJoinTarget(lab)}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" /> Request to Join Lab
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
           </div>
         )}
       </div>
@@ -483,7 +369,7 @@ export const LabManagement: React.FC = () => {
                 required
                 value={sesForm.subject}
                 onChange={(e) => setSesForm({ ...sesForm, subject: e.target.value })}
-                placeholder="Subject (e.g., Physics 101)"
+                placeholder="Subject (e.g., IT 301)"
                 className="px-3 py-2 rounded-xl border border-sky-200 bg-white text-xs"
               />
               <select
@@ -492,7 +378,7 @@ export const LabManagement: React.FC = () => {
                 onChange={(e) => setSesForm({ ...sesForm, section: e.target.value })}
                 className="px-3 py-2 rounded-xl border border-sky-200 bg-white text-xs"
               >
-                <option value="">Select Section (e.g., BSEE 2-A)...</option>
+                <option value="">Select Section (e.g., BSIS 2-A)...</option>
                 {CHMSU_SECTION_GROUPS.map((group) => (
                   <optgroup key={group.label} label={group.label}>
                     {group.options.map((opt) => (
@@ -637,9 +523,7 @@ export const LabManagement: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Default Max Qty per Request
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Default Max Qty per Request</label>
               <input
                 type="number"
                 min={1}
@@ -652,25 +536,9 @@ export const LabManagement: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-1.5">
-            <div>
-              <strong>Schedule Policy:</strong> Return deadlines are computed from each session&apos;s end time plus the
-              return buffer. Pickup windows never open earlier than the laboratory&apos;s opening time.
-            </div>
-            <div className="pt-1.5 border-t border-sky-200/70 flex items-center justify-between gap-2 flex-wrap">
-              <span>
-                <strong>School-Wide Warning Policy:</strong> Restricted at{' '}
-                <strong>{policy?.restriction_threshold ?? 3}</strong> warnings ({policy?.restriction_days ?? 7} days) •
-                Banned at <strong>{policy?.ban_threshold ?? 5}</strong> warnings.
-              </span>
-              <Link
-                to="/instructor/warnings"
-                onClick={() => setSettingsLab(null)}
-                className="font-bold text-sky-700 hover:underline whitespace-nowrap"
-              >
-                Configure Policy →
-              </Link>
-            </div>
+          <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950">
+            <strong>Schedule Policy:</strong> Return deadlines are computed from each session&apos;s end time plus the
+            return buffer. Pickup windows never open earlier than the laboratory&apos;s opening time.
           </div>
 
           <div className="flex justify-end gap-2">
@@ -689,7 +557,7 @@ export const LabManagement: React.FC = () => {
         open={labModalOpen}
         onClose={() => setLabModalOpen(false)}
         title={editingLab ? 'Edit Laboratory Details' : 'Create New Laboratory'}
-        subtitle={editingLab ? editingLab.code : 'Creator automatically becomes Primary In-charge.'}
+        subtitle={editingLab ? editingLab.code : `Automatically accessible to all instructors in ${user?.department || 'your department'}.`}
       >
         <form onSubmit={handleSaveLab} className="space-y-3.5">
           <div className="grid grid-cols-2 gap-3">
@@ -704,7 +572,7 @@ export const LabManagement: React.FC = () => {
               required
               value={form.code}
               onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-              placeholder="Code (e.g. BIO-LAB)"
+              placeholder="Code (e.g. COMP-LAB-2)"
               className="px-3.5 py-2 rounded-xl border border-slate-200 font-mono text-sm"
             />
           </div>
@@ -714,22 +582,31 @@ export const LabManagement: React.FC = () => {
               value={form.building}
               onChange={(e) => setForm({ ...form, building: e.target.value })}
               placeholder="Building"
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
             />
             <input
               required
               value={form.room}
               onChange={(e) => setForm({ ...form, room: e.target.value })}
               placeholder="Room"
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
             />
             <input
               required
               value={form.lab_type}
               onChange={(e) => setForm({ ...form, lab_type: e.target.value })}
               placeholder="Type"
-              className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">College / Department (Locked to Your Department)</label>
+            <div className="w-full px-3.5 py-2.5 rounded-xl border border-sky-200 bg-sky-50/70 text-sm font-semibold text-sky-800">
+              {form.department || user?.department}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              All instructors registered under this department automatically have access to this laboratory without needing a join request.
+            </p>
           </div>
           <textarea
             rows={2}
@@ -749,108 +626,33 @@ export const LabManagement: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Members & Join Requests Modal */}
+      {/* Department Instructors Modal */}
       <Modal
         open={Boolean(membersLab)}
         onClose={() => setMembersLab(null)}
-        title={`Lab In-charges & Join Requests — ${membersLab?.name || ''}`}
-        maxWidth="max-w-2xl"
+        title={`Department Instructors — ${membersLab?.name || ''}`}
+        subtitle={membersLab ? `All verified instructors under ${membersLab.department} share access to this laboratory.` : ''}
+        maxWidth="max-w-xl"
       >
-        <div className="space-y-4">
-          {members.filter((m) => m.status === 'pending').length > 0 && (
-            <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-amber-800">Pending Join Requests</div>
-              {members
-                .filter((m) => m.status === 'pending')
-                .map((m) => (
-                  <div key={m.id} className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-bold text-slate-900">
-                        {m.full_name} ({m.employee_id})
-                      </div>
-                      <div className="text-xs text-slate-600">{m.request_note}</div>
-                    </div>
-                    {myRole === 'primary' && (
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleDecideJoin(m.id, 'approve')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500 text-white text-xs font-bold"
-                        >
-                          <Check className="w-3.5 h-3.5" /> Approve
-                        </button>
-                        <button
-                          onClick={() => handleDecideJoin(m.id, 'reject')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold"
-                        >
-                          <X className="w-3.5 h-3.5" /> Reject
-                        </button>
-                      </div>
-                    )}
+        <div className="space-y-2.5">
+          {members.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">No verified instructors found for this department.</p>
+          ) : (
+            members.map((m) => (
+              <div key={m.id} className="p-3.5 rounded-xl bg-sky-50/50 border border-sky-100 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">{m.full_name}</div>
+                  <div className="text-xs text-slate-500">
+                    <span className="font-mono font-semibold text-sky-700">{m.employee_id}</span> • {m.email}
                   </div>
-                ))}
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <div className="text-xs font-bold uppercase text-slate-500">Active In-charges</div>
-            {members
-              .filter((m) => m.status === 'active')
-              .map((m) => (
-                <div key={m.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">{m.full_name}</span>
-                      <StatusBadge status={m.role} />
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      {m.employee_id} • {m.email}
-                    </div>
-                  </div>
-                  {myRole === 'primary' && m.role === 'co_in_charge' && (
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => handleTransferPrimary(m.id, m.full_name)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold"
-                      >
-                        <Crown className="w-3.5 h-3.5" /> Make Primary
-                      </button>
-                      <button
-                        onClick={() => handleRemoveMember(m.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Remove
-                      </button>
-                    </div>
-                  )}
                 </div>
-              ))}
-          </div>
+                <span className="text-[11px] font-semibold text-sky-700 bg-white border border-sky-200 px-2.5 py-0.5 rounded-full">
+                  Lab In-charge
+                </span>
+              </div>
+            ))
+          )}
         </div>
-      </Modal>
-
-      {/* Request Join Modal */}
-      <Modal
-        open={Boolean(joinTarget)}
-        onClose={() => setJoinTarget(null)}
-        title={`Request to Join ${joinTarget?.name || ''}`}
-      >
-        <form onSubmit={handleRequestJoin} className="space-y-4">
-          <textarea
-            rows={3}
-            value={joinNote}
-            onChange={(e) => setJoinNote(e.target.value)}
-            placeholder="Message for Primary In-charge (optional)..."
-            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setJoinTarget(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm">
-              Cancel
-            </button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-sky-500 text-white text-sm font-bold">
-              Send Join Request
-            </button>
-          </div>
-        </form>
       </Modal>
 
       {/* Remove Laboratory Confirmation Modal */}

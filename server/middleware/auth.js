@@ -67,7 +67,7 @@ function requireLabAccess(paramName = 'labId') {
     }
     const membership = getInstructorMembership(req.user.id, labId);
     if (!membership) {
-      return res.status(403).json({ error: 'You are not an active Lab In-charge for this laboratory.' });
+      return res.status(403).json({ error: 'Access denied: You can only manage laboratories under your College / Department.' });
     }
     req.labMembership = membership;
     req.labId = labId;
@@ -76,19 +76,7 @@ function requireLabAccess(paramName = 'labId') {
 }
 
 function requirePrimaryLab(paramName = 'labId') {
-  return (req, res, next) => {
-    if (!req.user || req.user.role !== 'instructor') {
-      return res.status(403).json({ error: 'Instructor access required.' });
-    }
-    const labId = Number(req.params[paramName] || req.body.lab_id);
-    const membership = getInstructorMembership(req.user.id, labId);
-    if (!membership || membership.role !== 'primary') {
-      return res.status(403).json({ error: 'Only the Primary In-charge of this laboratory can perform this action.' });
-    }
-    req.labMembership = membership;
-    req.labId = labId;
-    next();
-  };
+  return requireLabAccess(paramName);
 }
 
 module.exports = {

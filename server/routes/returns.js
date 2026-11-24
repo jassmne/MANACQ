@@ -13,23 +13,33 @@ const {
 
 const router = express.Router();
 
-// List Released / Overdue equipment awaiting return in instructor's assigned labs
+// List ALL Approved / Released / Overdue equipment & Issued consumables for instructor's department labs
 router.get('/active', authenticate, requireRole('instructor'), (req, res) => {
   sweepAutomaticStatuses();
   const labIds = getInstructorLabIds(req.user.id);
-  if (labIds.length === 0) return res.json({ active_borrows: [] });
+  if (labIds.length === 0) return res.json({ active_borrows: [], issued_consumables: [] });
 
   const { lab_id } = req.query;
+  const inClause = labIds.map(() => '?').join(',');
   const conditions = [
-    `r.lab_id IN (${labIds.map(() => '?').join(',')})`,
+    `r.lab_id IN (${inClause})`,
     "r.request_type = 'equipment'",
-    "r.status IN ('Released', 'Overdue')",
+    "r.status IN ('Approved', 'Released', 'Overdue')",
   ];
   const params = [...labIds];
+
+  const consConditions = [
+    `r.lab_id IN (${inClause})`,
+    "r.request_type = 'consumable'",
+    "r.status = 'Issued'",
+  ];
+  const consParams = [...labIds];
 
   if (lab_id && Number(lab_id) > 0) {
     conditions.push('r.lab_id = ?');
     params.push(Number(lab_id));
+    consConditions.push('r.lab_id = ?');
+    consParams.push(Number(lab_id));
   }
 
   const rows = db
@@ -37,17 +47,32 @@ router.get('/active', authenticate, requireRole('instructor'), (req, res) => {
       `SELECT r.*,
               i.name AS item_name, i.unit AS item_unit, i.serial_number, i.condition AS item_condition,
               l.name AS lab_name, l.code AS lab_code,
-              u.full_name AS student_name, u.student_id AS student_code, u.program_section, u.warning_count
+              u.full_name AS student_name, u.student_id AS student_code, u.program_section
        FROM borrow_requests r
        JOIN inventory_items i ON i.id = r.item_id
        JOIN laboratories l ON l.id = r.lab_id
        JOIN users u ON u.id = r.student_id_fk
        WHERE ${conditions.join(' AND ')}
-       ORDER BY CASE WHEN r.status = 'Overdue' THEN 0 ELSE 1 END, r.return_deadline_at ASC`
+       ORDER BY CASE WHEN r.status = 'Overdue' THEN 0 WHEN r.status = 'Released' THEN 1 ELSE 2 END, r.return_deadline_at ASC`
     )
     .all(...params);
 
-  return res.json({ active_borrows: rows });
+  const issuedConsumables = db
+    .prepare(
+      `SELECT r.*,
+              i.name AS item_name, i.unit AS item_unit,
+              l.name AS lab_name, l.code AS lab_code,
+              u.full_name AS student_name, u.student_id AS student_code, u.program_section
+       FROM borrow_requests r
+       JOIN inventory_items i ON i.id = r.item_id
+       JOIN laboratories l ON l.id = r.lab_id
+       JOIN users u ON u.id = r.student_id_fk
+       WHERE ${consConditions.join(' AND ')}
+       ORDER BY COALESCE(r.handled_at, r.created_at) DESC LIMIT 100`
+    )
+    .all(...consParams);
+
+  return res.json({ active_borrows: rows, issued_consumables: issuedConsumables });
 });
 
 // Process full or partial equipment return (Good, Damaged, Missing)
@@ -79,8 +104,8 @@ router.post('/process', authenticate, requireRole('instructor'), (req, res) => {
     if (!getInstructorMembership(req.user.id, request.lab_id)) {
       return { error: 'Not authorized for this laboratory.', status: 403 };
     }
-    if (!['Released', 'Overdue'].includes(request.status)) {
-      return { error: `Request is not currently out for borrowing (Status: ${request.status}).`, status: 400 };
+    if (!['Approved', 'Released', 'Overdue'].includes(request.status)) {
+      return { error: `Request is not currently active for return (Status: ${request.status}).`, status: 400 };
     }
 
     const remaining = Number(request.quantity) - Number(request.returned_qty || 0);
@@ -117,11 +142,9 @@ router.post('/process', authenticate, requireRole('instructor'), (req, res) => {
 
     if (condition_on_return === 'Good') {
       const prevAvail = Number(request.available_qty);
-      const newAvail = prevAvail + qty;
-      db.prepare(`UPDATE inventory_items SET available_qty = ?, updated_at = datetime('now') WHERE id = ?`).run(
-        newAvail,
-        request.item_id
-      );
+      syncEquipmentLiveAvailability(request.item_id);
+      const afterItem = db.prepare('SELECT available_qty FROM inventory_items WHERE id = ?').get(request.item_id);
+      const newAvail = Number(afterItem?.available_qty ?? prevAvail);
 
       db.prepare(
         `INSERT INTO stock_movements (item_id, lab_id, movement_type, qty_change, previous_qty, new_qty, reason, reference_id, performed_by)
@@ -166,10 +189,17 @@ router.post('/process', authenticate, requireRole('instructor'), (req, res) => {
         db.prepare(
           `UPDATE inventory_items
            SET unavailable_qty = ?,
-               condition = CASE WHEN available_qty <= 0 THEN 'Damaged' ELSE condition END,
                updated_at = datetime('now')
            WHERE id = ?`
         ).run(newUnavail, request.item_id);
+      }
+
+      syncEquipmentLiveAvailability(request.item_id);
+      const afterDmg = db.prepare('SELECT available_qty FROM inventory_items WHERE id = ?').get(request.item_id);
+      if (condition_on_return === 'Damaged' && Number(afterDmg?.available_qty ?? 0) <= 0) {
+        db.prepare(`UPDATE inventory_items SET condition = 'Damaged', updated_at = datetime('now') WHERE id = ?`).run(
+          request.item_id
+        );
       }
 
       db.prepare(
@@ -179,7 +209,7 @@ router.post('/process', authenticate, requireRole('instructor'), (req, res) => {
         request.item_id,
         request.lab_id,
         Number(request.available_qty),
-        Number(request.available_qty),
+        Number(afterDmg?.available_qty ?? request.available_qty),
         `${condition_on_return} (${qty} ${request.unit}) logged as ${breakageCode}. ${String(remarks).trim()}`,
         request.request_code,
         req.user.id

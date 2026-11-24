@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import { UserCircle, Lock, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
-import { StatusBadge } from '../components/StatusBadge';
-import { CHMSU_COLLEGES_DEPARTMENTS, CHMSU_PROGRAMS } from '../lib/chmsuOptions';
+import { CHMSU_COLLEGES_DEPARTMENTS, CHMSU_PROGRAMS, getCollegeForProgram } from '../lib/chmsuOptions';
 
 export const ProfilePage: React.FC = () => {
   const { user, assignedLabs, refreshUser } = useAuth();
@@ -80,10 +79,12 @@ export const ProfilePage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-slate-900">{user.full_name}</h2>
-              <StatusBadge status={user.role === 'student' ? user.eligibility_status : 'Primary'} />
+              <span className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                {user.role === 'student' ? 'Student' : 'Lab In-charge'}
+              </span>
             </div>
             <p className="text-sm text-slate-500">{user.email}</p>
-            <div className="flex items-center gap-3 mt-1 text-xs text-slate-600">
+            <div className="flex items-center gap-3 mt-1 text-xs text-slate-600 flex-wrap">
               <span className="font-mono font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
                 {user.role === 'student' ? `Student ID: ${user.student_id}` : `Employee ID: ${user.employee_id}`}
               </span>
@@ -99,7 +100,9 @@ export const ProfilePage: React.FC = () => {
             <div className="mt-1">Assigned Labs: <strong className="text-slate-700">{assignedLabs.length}</strong></div>
           )}
           {user.role === 'student' && (
-            <div className="mt-1">School-Wide Warnings: <strong className="text-slate-700">{user.warning_count}</strong></div>
+            <div className="mt-1">
+              College: <strong className="text-sky-700">{user.department || getCollegeForProgram(user.program_section)}</strong>
+            </div>
           )}
         </div>
       </div>
@@ -111,8 +114,8 @@ export const ProfilePage: React.FC = () => {
           {msg && (
             <div
               className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${msg.type === 'ok'
-                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                : 'bg-rose-50 text-rose-800 border border-rose-200'
                 }`}
             >
               {msg.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
@@ -148,6 +151,11 @@ export const ProfilePage: React.FC = () => {
                   <option key={p.code} value={`${p.code} 1-A`} />
                 ))}
               </datalist>
+              {programSection && (
+                <p className="text-[11px] text-sky-700 mt-1.5">
+                  Mapped College Labs: <strong>{getCollegeForProgram(programSection)}</strong>
+                </p>
+              )}
             </div>
           ) : (
             <div>
@@ -185,8 +193,8 @@ export const ProfilePage: React.FC = () => {
           {pwMsg && (
             <div
               className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${pwMsg.type === 'ok'
-                  ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                : 'bg-rose-50 text-rose-800 border border-rose-200'
                 }`}
             >
               {pwMsg.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}

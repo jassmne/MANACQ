@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
-const { getInstructorLabIds, getSchoolWidePolicy, sweepAutomaticStatuses } = require('../utils/helpers');
+const { getInstructorLabIds, getStudentCollegeFromProgram, studentCanAccessLab, sweepAutomaticStatuses } = require('../utils/helpers');
 
 const router = express.Router();
 
@@ -41,9 +41,30 @@ router.get('/audit', authenticate, requireRole('instructor'), (req, res) => {
 router.get('/dashboard/student', authenticate, requireRole('student'), (req, res) => {
   sweepAutomaticStatuses();
 
-  const freshUser = db
-    .prepare('SELECT warning_count, eligibility_status, restricted_until FROM users WHERE id = ?')
-    .get(req.user.id);
+  const studentCollege = req.user.department || getStudentCollegeFromProgram(req.user.program_section);
+  const allLabs = db.prepare('SELECT id, name, code, department FROM laboratories ORDER BY name ASC').all();
+  const allowedLabs = allLabs.filter((l) => studentCanAccessLab(req.user, l));
+  const allowedLabIds = allowedLabs.map((l) => l.id);
+
+  let mySchedules = [];
+  if (allowedLabIds.length > 0 && req.user.program_section) {
+    const placeholders = allowedLabIds.map(() => '?').join(',');
+    mySchedules = db
+      .prepare(
+        `SELECT s.*, l.name AS lab_name, l.code AS lab_code, u.full_name AS instructor_name
+         FROM lab_sessions s
+         JOIN laboratories l ON l.id = s.lab_id
+         LEFT JOIN users u ON u.id = s.instructor_id
+         WHERE s.lab_id IN (${placeholders})
+           AND s.is_active = 1
+           AND lower(trim(s.section)) = lower(trim(?))
+         ORDER BY CASE s.day_of_week
+           WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
+           WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 ELSE 7 END,
+           s.start_time ASC`
+      )
+      .all(...allowedLabIds, req.user.program_section);
+  }
 
   const counts = db
     .prepare(
@@ -86,11 +107,12 @@ router.get('/dashboard/student', authenticate, requireRole('student'), (req, res
       ready_for_pickup: Number(counts?.ready_for_pickup || 0),
       active_borrowed: Number(counts?.active_borrowed || 0),
       overdue_items: Number(counts?.overdue_items || 0),
-      warning_count: freshUser.warning_count,
-      eligibility_status: freshUser.eligibility_status,
-      restricted_until: freshUser.restricted_until,
+      student_college: studentCollege,
+      allowed_labs_count: allowedLabs.length,
+      my_schedules_count: mySchedules.length,
     },
-    policy: getSchoolWidePolicy(),
+    allowed_labs: allowedLabs,
+    my_schedules: mySchedules,
     return_reminders: returnReminders,
     recent_requests: recentRequests,
   });
@@ -112,7 +134,6 @@ router.get('/dashboard/instructor', authenticate, requireRole('instructor'), (re
         overdue_items: 0,
         low_stock_items: 0,
         expiring_items: 0,
-        pending_join_requests: 0,
         active_repairs: 0,
       },
       pending_queue: [],
@@ -160,16 +181,6 @@ router.get('/dashboard/instructor', authenticate, requireRole('instructor'), (re
     )
     .all(...labIds);
 
-  const pendingJoins = db
-    .prepare(
-      `SELECT COUNT(*) AS cnt
-       FROM lab_memberships pm
-       JOIN lab_memberships mym ON mym.lab_id = pm.lab_id
-       WHERE mym.instructor_id = ? AND mym.role = 'primary' AND mym.status = 'active'
-         AND pm.status = 'pending'`
-    )
-    .get(req.user.id);
-
   const activeRepairs = db
     .prepare(
       `SELECT COUNT(*) AS cnt FROM repair_records WHERE lab_id IN (${inClause}) AND status = 'In Progress'`
@@ -200,17 +211,23 @@ router.get('/dashboard/instructor', authenticate, requireRole('instructor'), (re
     )
     .all(...labIds);
 
+  const mySchedulesCount = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM lab_sessions WHERE lab_id IN (${inClause}) AND instructor_id = ? AND is_active = 1`
+    )
+    .get(...labIds, req.user.id);
+
   return res.json({
     has_labs: true,
     stats: {
       assigned_labs: labIds.length,
+      my_schedules_count: Number(mySchedulesCount?.cnt || 0),
       pending_requests: Number(reqCounts?.pending_requests || 0),
       approved_awaiting_pickup: Number(reqCounts?.approved_awaiting_pickup || 0),
       released_awaiting_return: Number(reqCounts?.released_awaiting_return || 0),
       overdue_items: Number(reqCounts?.overdue_items || 0),
       low_stock_items: lowStockList.length,
       expiring_items: expiringList.length,
-      pending_join_requests: Number(pendingJoins?.cnt || 0),
       active_repairs: Number(activeRepairs?.cnt || 0),
     },
     pending_queue: pendingQueue,

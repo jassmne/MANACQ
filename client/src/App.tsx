@@ -10,15 +10,13 @@ import { StudentDashboard } from './pages/student/StudentDashboard';
 import { BrowseLabsItems } from './pages/student/BrowseLabsItems';
 import { MyRequests } from './pages/student/MyRequests';
 import { BorrowingHistory } from './pages/student/BorrowingHistory';
-import { StudentWarnings } from './pages/student/StudentWarnings';
 
 // Instructor Pages
 import { InstructorDashboard } from './pages/instructor/InstructorDashboard';
-import { LabManagement } from './pages/instructor/LabManagement';
+import { ScheduleManagement } from './pages/instructor/ScheduleManagement';
 import { InventoryManagement } from './pages/instructor/InventoryManagement';
 import { RequestQueue } from './pages/instructor/RequestQueue';
 import { ReturnsBreakage } from './pages/instructor/ReturnsBreakage';
-import { WarningsManagement } from './pages/instructor/WarningsManagement';
 import { ReportsPage } from './pages/instructor/ReportsPage';
 import { AuditTrailPage } from './pages/instructor/AuditTrailPage';
 
@@ -56,7 +54,6 @@ const AppRoutes: React.FC = () => {
             <Route path="/student/browse" element={<BrowseLabsItems />} />
             <Route path="/student/requests" element={<MyRequests />} />
             <Route path="/student/history" element={<BorrowingHistory />} />
-            <Route path="/student/warnings" element={<StudentWarnings />} />
           </>
         )}
 
@@ -64,11 +61,11 @@ const AppRoutes: React.FC = () => {
         {user.role === 'instructor' && (
           <>
             <Route path="/instructor/dashboard" element={<InstructorDashboard />} />
-            <Route path="/instructor/labs" element={<LabManagement />} />
+            <Route path="/instructor/schedules" element={<ScheduleManagement />} />
+            <Route path="/instructor/labs" element={<Navigate to="/instructor/schedules" replace />} />
             <Route path="/instructor/inventory" element={<InventoryManagement />} />
             <Route path="/instructor/requests" element={<RequestQueue />} />
             <Route path="/instructor/returns" element={<ReturnsBreakage />} />
-            <Route path="/instructor/warnings" element={<WarningsManagement />} />
             <Route path="/instructor/reports" element={<ReportsPage />} />
             <Route path="/instructor/audit" element={<AuditTrailPage />} />
           </>

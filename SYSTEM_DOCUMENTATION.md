@@ -13,18 +13,17 @@ The **CHMSU Laboratory Inventory and Borrowing Management System** is a web-base
 To keep laboratory operations self-managed and decentralized, the system operates strictly with **two user roles**:
 
 1. **Student**
-   - Self-registers using an **8-digit Student ID** (e.g., `20240321`) and **CHMSU email (`@chmsu.edu.ph`)** with 6-digit Email OTP verification.
-   - Browses only available items across laboratories, submits Equipment Borrow Requests or Consumable Supply Requests (with optional Group Request section/subject), tracks statuses, cancels pending requests, and monitors personal borrowing history and **school-wide** warnings.
-   - **Data Visibility**: Strictly sees only their own requests, borrowing history, notifications, and warnings.
+   - Self-registers using an **8-digit Student ID** (e.g., `20240321`) and **any valid personal or CHMSU email address** with 6-digit Email OTP verification.
+   - Browses only available items in laboratories belonging to their registered **College / Department**, submits Equipment Borrow Requests or Consumable Supply Requests (with optional Group Request section/subject), tracks statuses, cancels pending requests, and monitors personal borrowing history.
+   - **Data Visibility**: Strictly sees only their own college's laboratories, requests, borrowing history, and notifications.
    - **Identity Verification**: Instead of waiting for admin account approval, the Lab In-charge physically inspects the student's CHMSU Student ID card when releasing approved equipment or issuing consumables.
 
 2. **Instructor (Lab In-charge)**
    - Self-registers using a **CHMSU email (`@chmsu.edu.ph`)** and **Employee ID** (e.g., `EMP-2024-001`) with 6-digit Email OTP verification. Students cannot register as instructors (8-digit student ID patterns are rejected on instructor signup).
-   - **Laboratory Ownership & Governance**:
-     - Any verified instructor can create a laboratory and automatically becomes its **Primary In-charge**.
-     - Other instructors can submit **Join Requests** to co-manage a laboratory; the **Primary In-charge** approves or rejects join requests, removes co-in-charges, or transfers the Primary role.
-     - One instructor can manage multiple laboratories simultaneously.
-   - **Data Visibility**: Strictly scoped to their **assigned laboratories** for inventory, request queues, returns, breakage/repair records, audit trails, and per-lab reports.
+   - **Automatic Department Lab Access**:
+     - Upon verifying their `@chmsu.edu.ph` email, instructors **immediately gain full access** to all laboratories belonging to their registered College / Department — no Primary In-charge approval or Join Requests required.
+     - Instructors can create new laboratories under their department, manage schedules, inventory, requests, returns, and reports alongside other instructors in the same department.
+   - **Data Visibility**: Strictly scoped to laboratories belonging to their **College / Department** for inventory, request queues, returns, breakage/repair records, audit trails, and per-lab reports.
 
 ---
 
@@ -36,7 +35,7 @@ To keep laboratory operations self-managed and decentralized, the system operate
   - Instructors create **Lab Sessions** (Subject, Section, Day, Start Time, End Time — e.g., `Physics 101 • Monday 6:00 PM – 9:00 PM`).
   - Students attach equipment borrow requests to a **Lab Session** (or pick a custom **Practice / Individual Time Window** within operating hours).
   - **Time-Based Overlapping Availability (Real Database Rule)**: Equipment availability is calculated dynamically per requested `[window_start, window_end]` slot against overlapping `Approved`, `Released`, and `Overdue` reservations in SQLite (e.g., if 10 Microscopes exist and 8 are reserved for 6:00 PM – 9:00 PM, only 2 show available for that evening slot while all 10 remain available in the morning).
-  - **Overdue**: Automatically triggered when borrowed equipment passes `session_end + return_buffer_minutes`, issuing a school-wide warning.
+  - **Overdue**: Automatically triggered when borrowed equipment passes `session_end + return_buffer_minutes`, sending overdue alerts to both the student and Lab In-charges.
 - **Consumables**: No schedule and no return required. Stock is issued and permanently deducted upon approval, with optional linking to a Lab Session for reporting.
 
 ### 3.2 First-Come, First-Served (FCFS) & Concurrency Safety
@@ -49,13 +48,14 @@ To keep laboratory operations self-managed and decentralized, the system operate
 - Creating a **Repair Record** automatically marks the item as **Unavailable** while undergoing repair; completing repair restores condition to `Good` and returns stock to the available pool.
 - Instructors can generate a formal **Printable CHMSU Damage / Repair Report** ready for submission to the **CHMSU Property Office or Department Head** (administrative accountability/replacement decisions occur outside the system).
 
-### 3.4 School-Wide Warning & Eligibility Policy
-As decided in the final system specification, **student warnings are enforced SCHOOL-WIDE** across all CHMSU laboratories so students cannot bypass restrictions by borrowing from another laboratory:
-- **0–2 Active Warnings**: `Eligible` — may borrow from any CHMSU laboratory.
-- **3–4 Active Warnings**: `Temporarily Restricted` (default 7 days) — blocked from submitting new requests across all labs.
-- **5+ Active Warnings**: `Banned` — blocked across all labs until warnings are formally settled and cleared.
-- **Auto-Issuance**: Equipment not returned by a lab's configured return deadline is automatically transitioned to `Overdue` and triggers an automatic school-wide warning plus notifications.
-- **Warning Clearance Scope**: Instructors can view any student's school-wide standing and warning breakdown across campus, but can only **clear or adjust warnings issued by their own assigned laboratories** (logged in the audit trail).
+### 3.4 College / Department Laboratory Access Policy (Students & Instructors)
+Both **Students** (based on their registered course/program) and **Instructors** (based on their registered College / Department) are strictly scoped to laboratories under their own College / Department:
+- **College of Computer Studies (CCS)** (`BSIT`, `BSIS`, `BSCS` students & CCS instructors): Computer Laboratory
+- **College of Arts and Sciences (CAS)** (`BS Chemistry`, `BS Biology`, `BS Applied Physics` students & CAS / Chemistry & Physics instructors): Chemistry, Physics, and Biology Laboratories
+- **College of Engineering (COE)** (`BSCE`, `BSEE`, `BSECE`, `BSME` students & COE / Electronics & Electrical Engineering instructors): Civil Engineering and Electronics Laboratories
+- **College of Industrial Technology (CIT)** (`BSIndTech`, `BS Food Tech` students & CIT instructors): Food / TLE Laboratory
+- **College of Education (COED)** (`BSEd-Science` students & COED instructors): COED laboratories (and CAS science labs for BSEd-Science students)
+- Enforced across both the UI and backend REST APIs (`/api/labs`, `/api/inventory`, `POST /api/requests`, `POST /api/labs`, `POST /api/labs/:labId/join`, and all instructor lab-membership checks).
 
 ---
 

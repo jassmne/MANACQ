@@ -49,7 +49,7 @@ async function sendOtpEmail({ to, code, purpose, fullName = '' }) {
   // 2. Validate domain can receive mail when DNS MX is reachable
   const hasMx = await verifyEmailDomainHasMx(to);
   if (!hasMx) {
-    const err = new Error('The email domain cannot receive emails. Please enter a real, active CHMSU email address.');
+    const err = new Error('The email domain cannot receive emails. Please enter a real, active email address.');
     err.statusCode = 400;
     throw err;
   }
@@ -58,7 +58,7 @@ async function sendOtpEmail({ to, code, purpose, fullName = '' }) {
   const isReset = purpose === 'reset_password';
   const subject = isReset
     ? 'CHMSU Lab System — Password Reset OTP Code'
-    : 'CHMSU Lab System — Verify Your CHMSU Email Address';
+    : 'CHMSU Lab System — Verify Your Email Address';
 
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; background: #f5f9ff; padding: 28px; border-radius: 16px;">

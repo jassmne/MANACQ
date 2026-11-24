@@ -6,6 +6,8 @@ const {
   getInstructorMembership,
   isWithinOperatingHours,
   computeClampedPickupOpensIso,
+  getStudentCollegeFromProgram,
+  studentCanAccessLab,
   getEffectiveMaxQty,
   getTimeWindowAvailability,
   syncEquipmentLiveAvailability,
@@ -64,22 +66,6 @@ router.get('/my', authenticate, requireRole('student'), (req, res) => {
 router.post('/', authenticate, requireRole('student'), (req, res) => {
   sweepAutomaticStatuses();
 
-  // Enforce school-wide eligibility status
-  if (req.user.eligibility_status === 'Banned') {
-    return res.status(403).json({
-      error:
-        'Your borrowing privileges are currently BANNED school-wide due to unresolved warnings. Please settle your warnings with the issuing Lab In-charge.',
-    });
-  }
-  if (req.user.eligibility_status === 'Temporarily Restricted') {
-    const until = req.user.restricted_until
-      ? new Date(req.user.restricted_until).toLocaleDateString()
-      : 'warnings are cleared';
-    return res.status(403).json({
-      error: `Your account is Temporarily Restricted school-wide until ${until} due to accumulated warnings.`,
-    });
-  }
-
   const {
     item_id,
     quantity,
@@ -102,7 +88,7 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
 
   const item = db
     .prepare(
-      `SELECT i.*, l.name AS lab_name, l.operating_open, l.operating_close,
+      `SELECT i.*, l.name AS lab_name, l.department AS lab_department, l.operating_open, l.operating_close,
               l.return_buffer_minutes, l.pickup_window_before_minutes,
               l.pickup_grace_minutes, l.max_qty_per_request
        FROM inventory_items i
@@ -112,6 +98,14 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     .get(Number(item_id));
 
   if (!item) return res.status(404).json({ error: 'Selected item was not found or is inactive.' });
+
+  // Enforce College / Department scoping based on student's registered course/program
+  if (!studentCanAccessLab(req.user, item)) {
+    const studentCollege = req.user.department || getStudentCollegeFromProgram(req.user.program_section);
+    return res.status(403).json({
+      error: `Access restricted: As a ${req.user.program_section} (${studentCollege}) student, you can only borrow from laboratories under ${studentCollege}. ${item.lab_name} belongs to ${item.lab_department}.`,
+    });
+  }
   if (item.condition === 'Unavailable') {
     return res.status(400).json({ error: 'This item is currently unavailable (under repair/maintenance).' });
   }
@@ -124,12 +118,18 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
 
   let linkedSession = null;
   let sessionLabel = '';
+  const studentSectionNorm = String(req.user.program_section || '').trim().toLowerCase();
   if (session_id) {
     linkedSession = db
       .prepare('SELECT * FROM lab_sessions WHERE id = ? AND lab_id = ? AND is_active = 1')
       .get(Number(session_id), item.lab_id);
     if (!linkedSession) {
       return res.status(400).json({ error: 'Selected laboratory session was not found.' });
+    }
+    if (String(linkedSession.section || '').trim().toLowerCase() !== studentSectionNorm) {
+      return res.status(403).json({
+        error: `Access restricted: This class schedule is for ${linkedSession.section}. You can only borrow under your registered section (${req.user.program_section}).`,
+      });
     }
     sessionLabel = `${linkedSession.subject} • ${linkedSession.section} (${linkedSession.day_of_week} ${linkedSession.start_time}–${linkedSession.end_time})`;
   }
@@ -140,10 +140,15 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
   let returnDeadlineIso = null;
 
   if (item.item_type === 'equipment') {
-    // Schedule-based: MUST have a time window (either from a Lab Session or Individual/Practice custom window)
+    // Students may ONLY borrow equipment during their own section's posted class schedule!
+    if (!linkedSession) {
+      return res.status(400).json({
+        error: `You can only borrow equipment during a scheduled class time posted by your instructor for ${req.user.program_section}.`,
+      });
+    }
     if (!window_start || !window_end) {
       return res.status(400).json({
-        error: 'Please choose a Lab Session or a custom start and end time window for equipment borrowing.',
+        error: 'Please select your scheduled class session date and time.',
       });
     }
 
@@ -290,7 +295,7 @@ router.get('/queue', authenticate, requireRole('instructor'), (req, res) => {
   const labIds = getInstructorLabIds(req.user.id);
   if (labIds.length === 0) return res.json({ requests: [] });
 
-  const { lab_id, status, request_type, search } = req.query;
+  const { lab_id, status = 'Pending', request_type, search } = req.query;
   const conditions = [`r.lab_id IN (${labIds.map(() => '?').join(',')})`];
   const params = [...labIds];
 
@@ -301,6 +306,9 @@ router.get('/queue', authenticate, requireRole('instructor'), (req, res) => {
   if (status && status !== 'all') {
     conditions.push('r.status = ?');
     params.push(status);
+  } else if (status === 'all') {
+    // Queue view excludes Approved/Released/Overdue/Issued/Returned which live in Returns & Breakage
+    conditions.push("r.status IN ('Pending', 'Rejected', 'Unreleased', 'Expired', 'Cancelled')");
   }
   if (request_type && ['equipment', 'consumable'].includes(request_type)) {
     conditions.push('r.request_type = ?');

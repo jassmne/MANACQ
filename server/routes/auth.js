@@ -2,11 +2,12 @@ const express = require('express');
 const { db } = require('../db');
 const { hashPassword, verifyPassword, generateOtp, hashOtp } = require('../utils/crypto');
 const { authenticate, signToken } = require('../middleware/auth');
-const { logAudit, createNotification, getSchoolWidePolicy } = require('../utils/helpers');
+const { logAudit, createNotification, getStudentCollegeFromProgram, instructorCanAccessLab } = require('../utils/helpers');
 const { sendOtpEmail } = require('../utils/mailer');
 
 const router = express.Router();
 
+const GENERAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i;
 const CHMSU_EMAIL_REGEX = /^[^\s@]+@chmsu\.edu\.ph$/i;
 const STUDENT_ID_REGEX = /^\d{8}$/;
 
@@ -66,8 +67,13 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Full name is required.' });
     }
     const cleanEmail = String(email || '').trim().toLowerCase();
-    if (!CHMSU_EMAIL_REGEX.test(cleanEmail)) {
-      return res.status(400).json({ error: 'A valid CHMSU institutional email (@chmsu.edu.ph) is required.' });
+    if (!GENERAL_EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (role === 'instructor' && !CHMSU_EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({
+        error: 'Instructors (Lab In-charge) must register with a valid CHMSU institutional email (@chmsu.edu.ph).',
+      });
     }
     if (!password || String(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
@@ -101,7 +107,7 @@ router.post('/register', async (req, res) => {
 
     const existingEmail = db.prepare('SELECT id FROM users WHERE email = ?').get(cleanEmail);
     if (existingEmail) {
-      return res.status(409).json({ error: 'An account with this CHMSU email is already registered.' });
+      return res.status(409).json({ error: 'An account with this email address is already registered.' });
     }
     if (cleanStudentId && db.prepare('SELECT id FROM users WHERE student_id = ?').get(cleanStudentId)) {
       return res.status(409).json({ error: 'This Student ID is already registered.' });
@@ -119,6 +125,8 @@ router.post('/register', async (req, res) => {
       fullName: full_name.trim(),
     });
 
+    const studentDepartment = role === 'student' ? getStudentCollegeFromProgram(program_section) : department.trim();
+
     const passwordHash = hashPassword(password);
     const info = db
       .prepare(
@@ -132,7 +140,7 @@ router.post('/register', async (req, res) => {
         cleanStudentId,
         cleanEmployeeId,
         role === 'student' ? program_section.trim() : null,
-        role === 'instructor' ? department.trim() : null,
+        studentDepartment,
         passwordHash
       );
 
@@ -197,7 +205,7 @@ router.post('/verify-otp', (req, res) => {
       message:
         user.role === 'student'
           ? 'Your student account is verified. Present your CHMSU Student ID to the Lab In-charge when picking up approved items.'
-          : 'Your instructor account is verified. You can create a laboratory or request to join an existing one.',
+          : `Your instructor account is verified. You now have immediate access to all laboratories under ${user.department}.`,
       category: 'system',
     });
 
@@ -375,19 +383,22 @@ router.get('/me', authenticate, (req, res) => {
   if (req.user.role === 'instructor') {
     assignedLabs = db
       .prepare(
-        `SELECT l.id, l.name, l.code, l.building, l.room, l.lab_type, m.role AS member_role
-         FROM lab_memberships m
-         JOIN laboratories l ON l.id = m.lab_id
-         WHERE m.instructor_id = ? AND m.status = 'active'
-         ORDER BY l.name ASC`
+        `SELECT id, name, code, building, room, lab_type, department
+         FROM laboratories
+         ORDER BY name ASC`
       )
-      .all(req.user.id);
+      .all()
+      .filter((lab) => instructorCanAccessLab(req.user, lab));
+  }
+
+  const sanitized = sanitizeUser(req.user);
+  if (sanitized.role === 'student' && !sanitized.department) {
+    sanitized.department = getStudentCollegeFromProgram(sanitized.program_section);
   }
 
   return res.json({
-    user: sanitizeUser(req.user),
+    user: sanitized,
     assigned_labs: assignedLabs,
-    warning_policy: getSchoolWidePolicy(),
   });
 });
 
@@ -396,6 +407,13 @@ router.put('/profile', authenticate, (req, res) => {
   if (!full_name || full_name.trim().length < 2) {
     return res.status(400).json({ error: 'Full name is required.' });
   }
+
+  const nextDepartment =
+    req.user.role === 'student'
+      ? getStudentCollegeFromProgram(program_section || req.user.program_section)
+      : department
+      ? department.trim()
+      : null;
 
   db.prepare(
     `UPDATE users
@@ -407,7 +425,7 @@ router.put('/profile', authenticate, (req, res) => {
   ).run(
     full_name.trim(),
     req.user.role === 'student' && program_section ? program_section.trim() : null,
-    req.user.role === 'instructor' && department ? department.trim() : null,
+    nextDepartment,
     req.user.id
   );
 

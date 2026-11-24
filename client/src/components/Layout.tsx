@@ -3,10 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   FlaskConical,
+  CalendarDays,
   Package,
   ClipboardList,
   History,
-  AlertTriangle,
   Wrench,
   FileBarChart2,
   ShieldCheck,
@@ -67,17 +67,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     { to: '/student/browse', label: 'Browse Labs & Items', icon: FlaskConical },
     { to: '/student/requests', label: 'My Requests', icon: ClipboardList },
     { to: '/student/history', label: 'Borrowing History', icon: History },
-    { to: '/student/warnings', label: 'My Warnings', icon: AlertTriangle },
     { to: '/profile', label: 'My Profile', icon: UserCircle },
   ];
 
   const instructorNav = [
     { to: '/instructor/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/instructor/labs', label: 'Laboratories', icon: FlaskConical },
+    { to: '/instructor/schedules', label: 'Class Schedules', icon: CalendarDays },
     { to: '/instructor/inventory', label: 'Inventory', icon: Package },
     { to: '/instructor/requests', label: 'Request Queue', icon: ClipboardList },
     { to: '/instructor/returns', label: 'Returns & Breakage', icon: Wrench },
-    { to: '/instructor/warnings', label: 'Student Warnings', icon: AlertTriangle },
     { to: '/instructor/reports', label: 'Lab Reports', icon: FileBarChart2 },
     { to: '/instructor/audit', label: 'Audit Trail', icon: ShieldCheck },
     { to: '/profile', label: 'My Profile', icon: UserCircle },
@@ -109,10 +107,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             {user?.role === 'student' ? 'Student' : 'Lab In-charge'}
           </span>
         </div>
-        {user?.role === 'instructor' && (
-          <div className="text-[11px] text-slate-500 mt-1.5">
-            Assigned Labs: <span className="font-semibold text-slate-700">{assignedLabs.length}</span>
+        {user?.role === 'instructor' ? (
+          <div className="mt-1.5 space-y-0.5">
+            {user.department && (
+              <div className="text-[11px] font-medium text-sky-700 truncate" title={user.department}>
+                {user.department}
+              </div>
+            )}
+            <div className="text-[11px] text-slate-500">
+              Department Labs: <span className="font-semibold text-slate-700">{assignedLabs.length}</span>
+            </div>
           </div>
+        ) : (
+          user?.department && (
+            <div className="text-[11px] text-slate-500 mt-1.5 truncate" title={user.department}>
+              {user.department}
+            </div>
+          )
         )}
       </div>
 

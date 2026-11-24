@@ -10,23 +10,16 @@ export interface User {
   program_section: string | null;
   department: string | null;
   is_verified: boolean;
-  warning_count: number;
-  eligibility_status: 'Eligible' | 'Temporarily Restricted' | 'Banned';
-  restricted_until: string | null;
   created_at: string;
 }
 
 export interface LabMember {
   id: number;
   instructor_id: number;
-  role: 'primary' | 'co_in_charge';
-  status: 'active' | 'pending' | 'rejected';
   full_name: string;
   email: string;
   employee_id: string;
   department?: string;
-  request_note?: string;
-  created_at?: string;
 }
 
 export interface LabSession {
@@ -49,6 +42,7 @@ export interface Laboratory {
   building: string;
   room: string;
   lab_type: string;
+  department: string;
   description: string;
   operating_open: string;
   operating_close: string;
@@ -56,17 +50,10 @@ export interface Laboratory {
   pickup_window_before_minutes: number;
   pickup_grace_minutes: number;
   max_qty_per_request: number;
-  warning_threshold: number;
-  ban_threshold: number;
-  restriction_days: number;
-  warning_policy_note: string;
   in_charges: LabMember[];
-  primary_in_charge: LabMember | null;
   sessions: LabSession[];
   active_item_count: number;
   available_item_count: number;
-  my_membership: { id: number; role: 'primary' | 'co_in_charge'; status: 'active' | 'pending' | 'rejected'; request_note?: string } | null;
-  pending_join_count: number;
 }
 
 export interface InventoryItem {
@@ -76,6 +63,7 @@ export interface InventoryItem {
   lab_code?: string;
   lab_building?: string;
   lab_room?: string;
+  lab_department?: string;
   operating_open?: string;
   operating_close?: string;
   return_buffer_minutes?: number;
@@ -131,8 +119,6 @@ export interface BorrowRequest {
   student_code?: string;
   student_email?: string;
   program_section?: string;
-  student_warning_count?: number;
-  student_eligibility?: string;
   request_type: 'equipment' | 'consumable';
   quantity: number;
   returned_qty: number;
@@ -179,30 +165,4 @@ export interface NotificationItem {
   link: string;
   is_read: number;
   created_at: string;
-}
-
-export interface WarningRecord {
-  id: number;
-  student_id_fk: number;
-  lab_id: number;
-  lab_name: string;
-  lab_code: string;
-  request_code?: string;
-  warning_type: 'Overdue' | 'Damage' | 'Policy Violation';
-  reason: string;
-  status: 'Active' | 'Cleared' | 'Adjusted';
-  issued_by_name: string | null;
-  cleared_by_name: string | null;
-  clear_reason: string;
-  cleared_at: string | null;
-  created_at: string;
-  can_manage?: boolean;
-}
-
-export interface SchoolWidePolicy {
-  scope: string;
-  restriction_threshold: number;
-  ban_threshold: number;
-  restriction_days: number;
-  description: string;
 }

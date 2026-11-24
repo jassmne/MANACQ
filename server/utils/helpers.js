@@ -89,6 +89,46 @@ function computeClampedPickupOpensIso(windowStartIso, pickupBeforeMinutes, opera
   return new Date(Math.max(rawOpensMs, labOpenD.getTime())).toISOString();
 }
 
+function normalizeDepartmentCollege(department) {
+  const dept = String(department || '').trim();
+  if (!dept) return '';
+  if (dept === 'Department of Chemistry & Physics') return 'College of Arts and Sciences (CAS)';
+  if (dept === 'Department of Electronics & Electrical Engineering') return 'College of Engineering (COE)';
+  return dept;
+}
+
+function getStudentCollegeFromProgram(programSection) {
+  const text = String(programSection || '').trim().toUpperCase();
+  if (/^(BSIT|BSIS|BSCS)\b/.test(text)) return 'College of Computer Studies (CCS)';
+  if (/^(BSCE|BSEE|BSECE|BSME)\b/.test(text)) return 'College of Engineering (COE)';
+  if (/^(BSINDTECH|BS FOOD TECH|BSFT)\b/.test(text)) return 'College of Industrial Technology (CIT)';
+  if (/^(BSED|BEED|BTLED)\b/.test(text)) return 'College of Education (COED)';
+  return 'College of Arts and Sciences (CAS)';
+}
+
+function studentCanAccessLab(student, lab) {
+  if (!student || student.role !== 'student') return true;
+  const studentCollege = normalizeDepartmentCollege(student.department || getStudentCollegeFromProgram(student.program_section));
+  const labCollege = normalizeDepartmentCollege(lab.department || lab.lab_department);
+  if (!labCollege) return true;
+  if (studentCollege === labCollege) return true;
+
+  // BSEd-Science students may access both COED and CAS science labs
+  const prog = String(student.program_section || '').toUpperCase();
+  if (prog.startsWith('BSED-SCIENCE') && labCollege === 'College of Arts and Sciences (CAS)') {
+    return true;
+  }
+  return false;
+}
+
+function instructorCanAccessLab(instructor, lab) {
+  if (!instructor || instructor.role !== 'instructor') return true;
+  const instCollege = normalizeDepartmentCollege(instructor.department);
+  const labCollege = normalizeDepartmentCollege(lab?.department || lab?.lab_department);
+  if (!instCollege || !labCollege) return true;
+  return instCollege === labCollege;
+}
+
 function getEffectiveMaxQty(item, labDefaultMaxQty = 5) {
   if (item.max_qty_override !== null && item.max_qty_override !== undefined && Number(item.max_qty_override) > 0) {
     return Number(item.max_qty_override);
@@ -196,27 +236,41 @@ function createNotification({ userId, title, message, category = 'system', link 
 }
 
 function notifyLabInstructors(labId, { title, message, category = 'lab', link = '', excludeUserId = null }) {
-  const members = db
-    .prepare(`SELECT instructor_id FROM lab_memberships WHERE lab_id = ? AND status = 'active'`)
-    .all(labId);
+  const lab = db.prepare('SELECT id, department FROM laboratories WHERE id = ?').get(Number(labId));
+  if (!lab) return;
+  const instructors = db
+    .prepare(`SELECT id, role, department FROM users WHERE role = 'instructor' AND is_verified = 1`)
+    .all()
+    .filter((u) => instructorCanAccessLab(u, lab));
 
-  for (const m of members) {
-    if (excludeUserId && m.instructor_id === excludeUserId) continue;
-    createNotification({ userId: m.instructor_id, title, message, category, link });
+  for (const inst of instructors) {
+    if (excludeUserId && inst.id === excludeUserId) continue;
+    createNotification({ userId: inst.id, title, message, category, link });
   }
 }
 
 function getInstructorLabIds(instructorId) {
+  const instructor = db.prepare('SELECT id, role, department FROM users WHERE id = ?').get(instructorId);
+  if (!instructor || instructor.role !== 'instructor') return [];
   return db
-    .prepare(`SELECT lab_id FROM lab_memberships WHERE instructor_id = ? AND status = 'active'`)
-    .all(instructorId)
-    .map((r) => r.lab_id);
+    .prepare(`SELECT id, department FROM laboratories ORDER BY name ASC`)
+    .all()
+    .filter((lab) => instructorCanAccessLab(instructor, lab))
+    .map((lab) => lab.id);
 }
 
 function getInstructorMembership(instructorId, labId) {
-  return db
-    .prepare(`SELECT * FROM lab_memberships WHERE instructor_id = ? AND lab_id = ? AND status = 'active'`)
-    .get(instructorId, labId);
+  const instructor = db.prepare('SELECT id, role, department FROM users WHERE id = ?').get(instructorId);
+  if (!instructor || instructor.role !== 'instructor') return undefined;
+  const lab = db.prepare(`SELECT id, department FROM laboratories WHERE id = ?`).get(Number(labId));
+  if (!lab || !instructorCanAccessLab(instructor, lab)) return undefined;
+  return {
+    instructor_id: instructor.id,
+    lab_id: lab.id,
+    lab_department: lab.department,
+    role: 'instructor',
+    status: 'active',
+  };
 }
 
 function recalculateStudentEligibility(studentId) {
@@ -348,49 +402,29 @@ function sweepAutomaticStatuses() {
         .run(req.id);
 
       if (updated.changes > 0) {
-        const existingWarn = db
-          .prepare(`SELECT id FROM student_warnings WHERE request_id = ? AND warning_type = 'Overdue'`)
-          .get(req.id);
+        logAudit({
+          labId: req.lab_id,
+          user: null,
+          action: 'AUTO_MARK_OVERDUE',
+          entityType: 'borrow_request',
+          entityId: req.request_code,
+          details: `Student ${req.student_name} (${req.student_code}) marked Overdue for ${req.item_name} (past session end + return buffer).`,
+        });
 
-        if (!existingWarn) {
-          db.prepare(
-            `INSERT INTO student_warnings (student_id_fk, lab_id, request_id, warning_type, reason, status)
-             VALUES (?, ?, ?, 'Overdue', ?, 'Active')`
-          ).run(
-            req.student_id_fk,
-            req.lab_id,
-            req.id,
-            `Failed to return ${req.item_name} (${req.request_code}) past session end time & return buffer (${new Date(
-              req.return_deadline_at
-            ).toLocaleString()}).`
-          );
+        createNotification({
+          userId: req.student_id_fk,
+          title: 'Equipment Return Overdue',
+          message: `${req.item_name} (${req.request_code}) from ${req.lab_name} is now OVERDUE (past session end + buffer). Please return it immediately.`,
+          category: 'overdue',
+          link: '/student/history',
+        });
 
-          const elig = recalculateStudentEligibility(req.student_id_fk);
-
-          logAudit({
-            labId: req.lab_id,
-            user: null,
-            action: 'AUTO_OVERDUE_WARNING',
-            entityType: 'student_warning',
-            entityId: req.request_code,
-            details: `Student ${req.student_name} (${req.student_code}) marked Overdue for ${req.item_name}. School-wide warnings: ${elig.activeCount} (${elig.status}).`,
-          });
-
-          createNotification({
-            userId: req.student_id_fk,
-            title: 'Overdue Item & School-Wide Warning Issued',
-            message: `${req.item_name} (${req.request_code}) from ${req.lab_name} is now OVERDUE (past session end + buffer). Active school-wide warnings: ${elig.activeCount} (${elig.status}).`,
-            category: 'overdue',
-            link: '/student/warnings',
-          });
-
-          notifyLabInstructors(req.lab_id, {
-            title: 'Equipment Overdue Alert',
-            message: `${req.student_name} (${req.student_code}) has not returned ${req.item_name} (${req.request_code}). Marked Overdue with automatic school-wide warning.`,
-            category: 'overdue',
-            link: '/instructor/returns',
-          });
-        }
+        notifyLabInstructors(req.lab_id, {
+          title: 'Equipment Overdue Alert',
+          message: `${req.student_name} (${req.student_code}) has not returned ${req.item_name} (${req.request_code}) past the return deadline.`,
+          category: 'overdue',
+          link: '/instructor/returns',
+        });
       }
     }
   });
@@ -404,6 +438,10 @@ module.exports = {
   minutesToHHMM,
   isWithinOperatingHours,
   computeClampedPickupOpensIso,
+  normalizeDepartmentCollege,
+  getStudentCollegeFromProgram,
+  studentCanAccessLab,
+  instructorCanAccessLab,
   getEffectiveMaxQty,
   getTimeWindowAvailability,
   syncEquipmentLiveAvailability,

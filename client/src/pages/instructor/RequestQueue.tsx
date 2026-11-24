@@ -23,7 +23,7 @@ export const RequestQueue: React.FC = () => {
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [labFilter, setLabFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('Pending');
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -69,7 +69,7 @@ export const RequestQueue: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({ version: req.version }),
       });
-      flash('ok', res.message);
+      flash('ok', `${res.message} Moved to Returns & Breakage.`);
       setFcfsApproveTarget(null);
       loadQueue();
     } catch (err) {
@@ -149,17 +149,16 @@ export const RequestQueue: React.FC = () => {
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">Request Processing Queue</h1>
         <p className="text-sm text-slate-500 mt-1">
-          First-come, first-served queue for your assigned labs. Confirm the student&apos;s physical CHMSU Student ID on pickup.
+          First-come, first-served queue of pending requests for your department labs. Once approved, requests move automatically to <strong>Returns &amp; Breakage</strong>.
         </p>
       </div>
 
       {notice && (
         <div
-          className={`p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-            notice.type === 'ok'
+          className={`p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${notice.type === 'ok'
               ? 'bg-blue-50 text-blue-900 border border-blue-200'
               : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
+            }`}
         >
           {notice.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
           {notice.text}
@@ -196,16 +195,12 @@ export const RequestQueue: React.FC = () => {
           onChange={(e) => setStatusFilter(e.target.value)}
           className="px-3.5 py-2 rounded-xl border border-slate-200 text-sm bg-white"
         >
-          <option value="all">All Statuses</option>
-          <option value="Pending">Pending</option>
-          <option value="Approved">Approved (Reserved)</option>
-          <option value="Released">Released</option>
-          <option value="Issued">Issued (Consumables)</option>
-          <option value="Overdue">Overdue</option>
-          <option value="Returned">Returned</option>
+          <option value="Pending">Pending (Needs Approval)</option>
           <option value="Rejected">Rejected</option>
           <option value="Unreleased">Unreleased</option>
           <option value="Expired">Expired</option>
+          <option value="Cancelled">Cancelled</option>
+          <option value="all">All Non-Approved Queue</option>
         </select>
         <button onClick={loadQueue} className="px-4 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold">
           Refresh
@@ -265,13 +260,8 @@ export const RequestQueue: React.FC = () => {
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
-                      <IdCard className="w-3.5 h-3.5 text-blue-700" />
-                      {r.student_name} (<span className="font-mono text-blue-800">{r.student_code}</span>) • {r.program_section}
-                    </span>
-                    <span>
-                      School-Wide Standing:{' '}
-                      <StatusBadge status={r.student_eligibility || 'Eligible'} className="ml-1" /> ({r.student_warning_count}{' '}
-                      warnings)
+                      <IdCard className="w-3.5 h-3.5 text-sky-600" />
+                      {r.student_name} (<span className="font-mono text-sky-700">{r.student_code}</span>) • {r.program_section}
                     </span>
                   </div>
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FlaskConical,
   Mail,
@@ -10,8 +11,6 @@ import {
   ArrowRight,
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   GraduationCap,
   BookOpen,
 } from 'lucide-react';
@@ -22,17 +21,18 @@ import {
   CHMSU_PROGRAMS,
   YEAR_LEVELS,
   SECTIONS,
+  getCollegeForProgram,
 } from '../lib/chmsuOptions';
 
 type TabMode = 'login' | 'register' | 'reset';
 
 export const AuthPage: React.FC = () => {
   const { loginWithToken, sessionNotice, clearSessionNotice } = useAuth();
+  const navigate = useNavigate();
 
   const [tab, setTab] = useState<TabMode>('login');
   const [verifyStep, setVerifyStep] = useState(false);
   const [resetOtpSent, setResetOtpSent] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
 
   // Registration role (ONLY in Register tab — NOT in Sign In!)
   const [regRole, setRegRole] = useState<'student' | 'instructor'>('student');
@@ -136,6 +136,9 @@ export const AuthPage: React.FC = () => {
         body: JSON.stringify({ email: pendingEmail, code: otpCode }),
       });
       await loginWithToken(data.token, data.user);
+      if (data.user?.role === 'instructor') {
+        navigate('/instructor/schedules?onboarding=1', { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed.');
     } finally {
@@ -195,15 +198,6 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const quickFillDemo = (id: string) => {
-    resetMessages();
-    setTab('login');
-    setVerifyStep(false);
-    setIdentifier(id);
-    setPassword('Chmsu@2026');
-    setDemoOpen(false);
-  };
-
   return (
     <div className="min-h-screen bg-[#f4f8ff] flex flex-col items-center justify-center px-4 py-10">
       {/* Top Centered CHMSU Brand Header (matching photo layout) */}
@@ -225,22 +219,20 @@ export const AuthPage: React.FC = () => {
           <button
             type="button"
             onClick={() => switchTab('login')}
-            className={`py-2.5 text-sm font-bold rounded-xl transition ${
-              (tab === 'login' || tab === 'reset') && !verifyStep
+            className={`py-2.5 text-sm font-bold rounded-xl transition ${(tab === 'login' || tab === 'reset') && !verifyStep
                 ? 'bg-white text-sky-600 shadow-xs'
                 : 'text-slate-500 hover:text-sky-700'
-            }`}
+              }`}
           >
             Sign In
           </button>
           <button
             type="button"
             onClick={() => switchTab('register')}
-            className={`py-2.5 text-sm font-bold rounded-xl transition ${
-              tab === 'register' || verifyStep
+            className={`py-2.5 text-sm font-bold rounded-xl transition ${tab === 'register' || verifyStep
                 ? 'bg-white text-sky-600 shadow-xs'
                 : 'text-slate-500 hover:text-sky-700'
-            }`}
+              }`}
           >
             Register
           </button>
@@ -274,7 +266,7 @@ export const AuthPage: React.FC = () => {
         {verifyStep ? (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div>
-              <h2 className="text-lg font-extrabold text-slate-900">Verify CHMSU Email</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">Verify Your Email</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Enter the 6-digit OTP code sent to <strong className="text-slate-700">{pendingEmail}</strong>.
               </p>
@@ -324,7 +316,7 @@ export const AuthPage: React.FC = () => {
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Student ID, Employee ID, or CHMSU Email
+                  Student ID, Employee ID, or Email
                 </label>
                 <div className="relative">
                   <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -333,7 +325,7 @@ export const AuthPage: React.FC = () => {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="e.g. 20240321 or name@chmsu.edu.ph"
+                    placeholder="e.g. 20240321 or your email"
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none text-sm"
                   />
                 </div>
@@ -373,58 +365,6 @@ export const AuthPage: React.FC = () => {
                 </button>
               </div>
             </form>
-
-            {/* Collapsible Test Accounts (Quick Fill) — just like the photo */}
-            <div className="mt-5 pt-4 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setDemoOpen((o) => !o)}
-                className="w-full flex items-center justify-between text-xs font-semibold text-slate-500 hover:text-sky-600 transition"
-              >
-                <span>Test Accounts (Quick Fill)</span>
-                {demoOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-
-              {demoOpen && (
-                <div className="mt-3 space-y-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => quickFillDemo('20240321')}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-sky-50/70 hover:bg-sky-100/80 border border-sky-100 flex items-center justify-between transition"
-                  >
-                    <span className="font-semibold text-slate-700">Sample Student A (Demo)</span>
-                    <span className="font-mono font-bold text-sky-600">20240321</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickFillDemo('20230452')}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-sky-50/70 hover:bg-sky-100/80 border border-sky-100 flex items-center justify-between transition"
-                  >
-                    <span className="font-semibold text-slate-700">Sample Student C (Restricted Demo)</span>
-                    <span className="font-mono font-bold text-rose-600">20230452</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickFillDemo('EMP-2021-014')}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-sky-50/70 hover:bg-sky-100/80 border border-sky-100 flex items-center justify-between transition"
-                  >
-                    <span className="font-semibold text-slate-700">Sample Instructor A (Demo)</span>
-                    <span className="font-mono font-bold text-sky-600">EMP-2021-014</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickFillDemo('EMP-2022-039')}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-sky-50/70 hover:bg-sky-100/80 border border-sky-100 flex items-center justify-between transition"
-                  >
-                    <span className="font-semibold text-slate-700">Sample Instructor B (Demo)</span>
-                    <span className="font-mono font-bold text-sky-600">EMP-2022-039</span>
-                  </button>
-                  <p className="text-[11px] text-slate-400 text-center pt-1">
-                    Demo password: <code className="text-slate-600 font-semibold">Chmsu@2026</code>
-                  </p>
-                </div>
-              )}
-            </div>
           </div>
         ) : tab === 'register' ? (
           /* REGISTER TAB — with College/Department & Program Dropdowns */
@@ -435,11 +375,10 @@ export const AuthPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRegRole('student')}
-                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-left transition ${
-                    regRole === 'student'
+                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-left transition ${regRole === 'student'
                       ? 'border-sky-400 bg-sky-50/80 text-sky-700 ring-2 ring-sky-100'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   <GraduationCap className="w-4 h-4 shrink-0" />
                   <span className="text-xs font-bold">Student</span>
@@ -447,11 +386,10 @@ export const AuthPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRegRole('instructor')}
-                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-left transition ${
-                    regRole === 'instructor'
+                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-left transition ${regRole === 'instructor'
                       ? 'border-sky-400 bg-sky-50/80 text-sky-700 ring-2 ring-sky-100'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   <BookOpen className="w-4 h-4 shrink-0" />
                   <span className="text-xs font-bold">Instructor</span>
@@ -513,7 +451,17 @@ export const AuthPage: React.FC = () => {
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">CHMSU Email</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {regRole === 'instructor' ? (
+                  <>
+                    CHMSU Email <span className="text-sky-600 font-normal">(@chmsu.edu.ph required)</span>
+                  </>
+                ) : (
+                  <>
+                    Email Address <span className="text-slate-400 font-normal">(Any valid email for OTP)</span>
+                  </>
+                )}
+              </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -521,7 +469,7 @@ export const AuthPage: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@chmsu.edu.ph"
+                  placeholder={regRole === 'instructor' ? 'name@chmsu.edu.ph' : 'yourname@gmail.com or name@chmsu.edu.ph'}
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                 />
               </div>
@@ -547,6 +495,11 @@ export const AuthPage: React.FC = () => {
                       ))}
                     </select>
                   </div>
+                  {program && (
+                    <div className="mt-1.5 px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800">
+                      College Lab Access: <strong>{getCollegeForProgram(program)}</strong>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -601,6 +554,11 @@ export const AuthPage: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                {department && (
+                  <div className="mt-1.5 px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800">
+                    Department Lab Access: You will only see and manage laboratories under <strong>{department}</strong>.
+                  </div>
+                )}
               </div>
             )}
 
@@ -633,10 +591,10 @@ export const AuthPage: React.FC = () => {
           /* RESET PASSWORD STEP 1 */
           <form onSubmit={handleForgot} className="space-y-4">
             <p className="text-xs text-slate-500">
-              Enter your registered CHMSU email address to receive a 6-digit password reset OTP.
+              Enter your registered email address to receive a 6-digit password reset OTP.
             </p>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">CHMSU Email</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Registered Email</label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -644,7 +602,7 @@ export const AuthPage: React.FC = () => {
                   required
                   value={pendingEmail}
                   onChange={(e) => setPendingEmail(e.target.value)}
-                  placeholder="name@chmsu.edu.ph"
+                  placeholder="your-registered-email@example.com"
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                 />
               </div>

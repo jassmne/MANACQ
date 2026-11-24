@@ -5,9 +5,9 @@ import {
   PackageCheck,
   AlertTriangle,
   FlaskConical,
+  CalendarDays,
   Clock,
   Wrench,
-  UserPlus,
   ArrowRight,
   PackageMinus,
 } from 'lucide-react';
@@ -38,55 +38,56 @@ export const InstructorDashboard: React.FC = () => {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Instructor Dashboard</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {user?.full_name} ({user?.employee_id}) • Showing data strictly for your{' '}
-            <strong className="text-blue-800">{assignedLabs.length} assigned laboratory(ies)</strong>
+            {user?.full_name} ({user?.employee_id}) • <strong className="text-sky-700">{user?.department}</strong> •{' '}
+            Showing data strictly for your{' '}
+            <strong className="text-sky-700">{assignedLabs.length} assigned laboratory(ies)</strong>
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             to="/instructor/requests"
-            className="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm transition"
+            className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-bold shadow-xs transition"
           >
             Process Requests
           </Link>
           <Link
-            to="/instructor/labs"
-            className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold transition"
+            to="/instructor/schedules"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white border border-sky-200 hover:bg-sky-50 text-sky-700 text-sm font-bold transition"
           >
-            Manage Labs
+            <CalendarDays className="w-4 h-4" /> Class Schedules
           </Link>
         </div>
       </div>
 
-      {!data?.has_labs && (
-        <div className="p-6 rounded-2xl bg-blue-50 border border-blue-200 text-center space-y-3">
-          <FlaskConical className="w-10 h-10 text-blue-700 mx-auto" />
-          <h2 className="text-lg font-bold text-blue-950">You are not assigned to any laboratory yet</h2>
-          <p className="text-sm text-blue-900 max-w-lg mx-auto">
-            Create your first laboratory (you will automatically become Primary In-charge) or submit a join request to
-            co-manage an existing CHMSU laboratory.
-          </p>
+      {data?.has_labs && stats.my_schedules_count === 0 && (
+        <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 text-xs sm:text-sm text-slate-700">
+            <CalendarDays className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-slate-900">Set up your teaching schedules</div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Add the subjects, sections, days, and class times you teach so your students can see their scheduled
+                time to borrow laboratory items.
+              </p>
+            </div>
+          </div>
           <Link
-            to="/instructor/labs"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-700 text-white text-sm font-bold"
+            to="/instructor/schedules"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold whitespace-nowrap self-start sm:self-auto"
           >
-            Go to Laboratory Management <ArrowRight className="w-4 h-4" />
+            Add Schedules <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
       )}
 
-      {stats.pending_join_requests > 0 && (
-        <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-sm text-indigo-950">
-            <UserPlus className="w-5 h-5 text-indigo-700 shrink-0" />
-            <span>
-              You have <strong>{stats.pending_join_requests}</strong> pending instructor join request(s) awaiting your
-              Primary In-charge approval.
-            </span>
-          </div>
-          <Link to="/instructor/labs" className="text-xs font-bold text-indigo-800 hover:underline whitespace-nowrap">
-            Review Requests →
-          </Link>
+      {!data?.has_labs && (
+        <div className="p-6 rounded-2xl bg-sky-50 border border-sky-200 text-center space-y-3">
+          <FlaskConical className="w-10 h-10 text-sky-600 mx-auto" />
+          <h2 className="text-lg font-bold text-slate-900">No laboratories registered yet for {user?.department}</h2>
+          <p className="text-sm text-slate-600 max-w-lg mx-auto">
+            Your department does not have a laboratory configured yet. Please contact the system administrator or check
+            your Class Schedules page.
+          </p>
         </div>
       )}
 
@@ -103,14 +104,16 @@ export const InstructorDashboard: React.FC = () => {
           <div className="text-xs text-slate-500 mt-1">{stats.approved_awaiting_pickup || 0} approved awaiting pickup</div>
         </Link>
 
-        <Link to="/instructor/returns" className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-blue-300 transition">
+        <Link to="/instructor/returns" className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-sky-300 transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase text-slate-500">Awaiting Return</span>
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-700">
+            <span className="text-xs font-bold uppercase text-slate-500">Approved &amp; Awaiting Return</span>
+            <div className="p-2 rounded-xl bg-sky-50 text-sky-600">
               <PackageCheck className="w-5 h-5" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-slate-900 mt-3">{stats.released_awaiting_return || 0}</div>
+          <div className="text-3xl font-extrabold text-slate-900 mt-3">
+            {(stats.approved_awaiting_pickup || 0) + (stats.released_awaiting_return || 0) + (stats.overdue_items || 0)}
+          </div>
           <div className="text-xs text-rose-600 font-semibold mt-1">{stats.overdue_items || 0} overdue equipment</div>
         </Link>
 

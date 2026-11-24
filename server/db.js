@@ -64,6 +64,7 @@ function initSchema() {
       building TEXT NOT NULL,
       room TEXT NOT NULL,
       lab_type TEXT NOT NULL,
+      department TEXT NOT NULL DEFAULT 'College of Arts and Sciences (CAS)',
       description TEXT DEFAULT '',
       operating_open TEXT NOT NULL DEFAULT '07:00',
       operating_close TEXT NOT NULL DEFAULT '21:00',
@@ -74,8 +75,8 @@ function initSchema() {
       warning_threshold INTEGER NOT NULL DEFAULT 3,
       ban_threshold INTEGER NOT NULL DEFAULT 5,
       restriction_days INTEGER NOT NULL DEFAULT 7,
-      warning_policy_note TEXT DEFAULT 'School-wide policy applies across all CHMSU laboratories: 3 active warnings = Temporarily Restricted (7 days); 5 active warnings = Banned pending clearance.',
-      created_by INTEGER NOT NULL REFERENCES users(id),
+      warning_policy_note TEXT DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -297,6 +298,7 @@ function initSchema() {
   `);
 
   // Safe migrations for existing databases
+  ensureColumn('laboratories', 'department', "TEXT NOT NULL DEFAULT 'College of Arts and Sciences (CAS)'");
   ensureColumn('laboratories', 'operating_open', "TEXT NOT NULL DEFAULT '07:00'");
   ensureColumn('laboratories', 'operating_close', "TEXT NOT NULL DEFAULT '21:00'");
   ensureColumn('laboratories', 'return_buffer_minutes', 'INTEGER NOT NULL DEFAULT 15');

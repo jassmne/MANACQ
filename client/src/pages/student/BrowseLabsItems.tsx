@@ -55,12 +55,9 @@ export const BrowseLabsItems: React.FC = () => {
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Schedule picker state (for Equipment tab)
-  const [scheduleMode, setScheduleMode] = useState<'session' | 'custom'>('session');
+  // Schedule picker state (ONLY student's posted class schedules!)
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [customStart, setCustomStart] = useState('09:00');
-  const [customEnd, setCustomEnd] = useState('11:00');
 
   // Optional session link for Consumables
   const [consumableSessionId, setConsumableSessionId] = useState<string>('');
@@ -83,27 +80,17 @@ export const BrowseLabsItems: React.FC = () => {
     [selectedLab, selectedSessionId]
   );
 
-  // Compute active [windowStart, windowEnd] ISO for live time-based DB availability!
+  // Compute active [windowStart, windowEnd] ISO strictly from the student's scheduled class session!
   const activeWindow = useMemo(() => {
-    if (activeTab !== 'equipment' || !selectedLab) return null;
-    if (scheduleMode === 'session' && selectedSession) {
-      return {
-        start: buildIso(selectedDate, selectedSession.start_time),
-        end: buildIso(selectedDate, selectedSession.end_time),
-        label: `${selectedSession.subject} (${selectedSession.section}) • ${selectedDate} ${formatHHMM(
-          selectedSession.start_time
-        )}–${formatHHMM(selectedSession.end_time)}`,
-      };
-    }
-    if (scheduleMode === 'custom' && selectedDate && customStart && customEnd && customEnd > customStart) {
-      return {
-        start: buildIso(selectedDate, customStart),
-        end: buildIso(selectedDate, customEnd),
-        label: `Practice / Individual • ${selectedDate} ${formatHHMM(customStart)}–${formatHHMM(customEnd)}`,
-      };
-    }
-    return null;
-  }, [activeTab, selectedLab, scheduleMode, selectedSession, selectedDate, customStart, customEnd]);
+    if (activeTab !== 'equipment' || !selectedLab || !selectedSession) return null;
+    return {
+      start: buildIso(selectedDate, selectedSession.start_time),
+      end: buildIso(selectedDate, selectedSession.end_time),
+      label: `${selectedSession.subject} (${selectedSession.section}) • ${selectedDate} ${formatHHMM(
+        selectedSession.start_time
+      )}–${formatHHMM(selectedSession.end_time)}`,
+    };
+  }, [activeTab, selectedLab, selectedSession, selectedDate]);
 
   // Initial load of labs
   useEffect(() => {
@@ -120,19 +107,16 @@ export const BrowseLabsItems: React.FC = () => {
     setSelectedLabId(lab.id);
     setConsumableSessionId('');
     if (lab.sessions && lab.sessions.length > 0) {
-      setScheduleMode('session');
       const first = lab.sessions[0];
       setSelectedSessionId(first.id);
       setSelectedDate(getNextDateForWeekday(first.day_of_week));
     } else {
-      setScheduleMode('custom');
       setSelectedSessionId(null);
       setSelectedDate(new Date().toISOString().slice(0, 10));
     }
   };
 
   const handleChooseSession = (ses: LabSession) => {
-    setScheduleMode('session');
     setSelectedSessionId(ses.id);
     setSelectedDate(getNextDateForWeekday(ses.day_of_week));
   };
@@ -202,12 +186,15 @@ export const BrowseLabsItems: React.FC = () => {
       };
 
       if (requestItem.item_type === 'equipment') {
-        if (!activeWindow) {
-          setFeedback({ type: 'err', text: 'Please select a class session or custom time window first.' });
+        if (!activeWindow || !selectedSessionId) {
+          setFeedback({
+            type: 'err',
+            text: `No scheduled class time is selected for ${user?.program_section}. You can only borrow equipment during your posted class schedule.`,
+          });
           setSubmitting(false);
           return;
         }
-        payload.session_id = scheduleMode === 'session' ? selectedSessionId : null;
+        payload.session_id = selectedSessionId;
         payload.window_start = activeWindow.start;
         payload.window_end = activeWindow.end;
       } else {
@@ -230,42 +217,59 @@ export const BrowseLabsItems: React.FC = () => {
     }
   };
 
-  const isRestricted = user?.eligibility_status !== 'Eligible';
-
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Browse Labs &amp; Borrow Items</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Pick a laboratory, select your class session (or practice time), and borrow equipment or request supplies in seconds.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900">Browse Labs &amp; Borrow Items</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Pick a laboratory under your college, select your class session (or practice time), and borrow equipment or request supplies.
+          </p>
+        </div>
+        {user?.department && (
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-xs font-bold text-sky-700 self-start sm:self-auto">
+            <FlaskConical className="w-3.5 h-3.5 text-sky-500" />
+            {user.department}
+          </div>
+        )}
       </div>
 
-      {/* STEP 1: Interactive 7-Lab Selector Pills */}
+      {/* STEP 1: College-Filtered Laboratory Selector Pills */}
       <div className="bg-white rounded-2xl border border-sky-100 p-4">
-        <div className="text-xs font-bold uppercase tracking-wider text-sky-600 mb-2.5 flex items-center gap-1.5">
-          <FlaskConical className="w-4 h-4" /> Step 1: Choose Laboratory
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-sky-600 flex items-center gap-1.5">
+            <FlaskConical className="w-4 h-4" /> Step 1: Choose Laboratory ({labs.length} available for {user?.program_section})
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Access is restricted to laboratories under your college department.
+          </span>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {labs.map((lab) => {
-            const active = lab.id === selectedLabId;
-            return (
-              <button
-                key={lab.id}
-                onClick={() => selectLaboratory(lab)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition text-left ${active
+        {labs.length === 0 ? (
+          <div className="p-4 rounded-xl bg-sky-50/50 border border-sky-100 text-xs text-slate-600">
+            No laboratories are currently registered under <strong>{user?.department || 'your college'}</strong>. Please check with your Lab In-charge.
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {labs.map((lab) => {
+              const active = lab.id === selectedLabId;
+              return (
+                <button
+                  key={lab.id}
+                  onClick={() => selectLaboratory(lab)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition text-left ${active
                     ? 'bg-sky-500 text-white border-sky-500 shadow-xs'
                     : 'bg-sky-50/50 text-slate-700 border-sky-100 hover:bg-sky-100/70'
-                  }`}
-              >
-                <div>{lab.name}</div>
-                <div className={`text-[10px] font-medium mt-0.5 ${active ? 'text-sky-100' : 'text-slate-500'}`}>
-                  {formatHHMM(lab.operating_open)} – {formatHHMM(lab.operating_close)}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                    }`}
+                >
+                  <div>{lab.name}</div>
+                  <div className={`text-[10px] font-medium mt-0.5 ${active ? 'text-sky-100' : 'text-slate-500'}`}>
+                    {formatHHMM(lab.operating_open)} – {formatHHMM(lab.operating_close)}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {selectedLab && (
           <div className="mt-3 pt-3 border-t border-sky-50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
@@ -274,8 +278,13 @@ export const BrowseLabsItems: React.FC = () => {
               <strong>{selectedLab.name}</strong> • {selectedLab.building} ({selectedLab.room})
             </span>
             <span>
-              In-charge: <strong className="text-slate-800">{selectedLab.primary_in_charge?.full_name}</strong> • Return
-              buffer: <strong>+{selectedLab.return_buffer_minutes} mins</strong> after session end
+              Lab In-charge:{' '}
+              <strong className="text-slate-800">
+                {selectedLab.in_charges.length > 0
+                  ? selectedLab.in_charges.map((i) => i.full_name).join(', ')
+                  : selectedLab.department}
+              </strong>{' '}
+              • Return buffer: <strong>+{selectedLab.return_buffer_minutes} mins</strong> after session end
             </span>
           </div>
         )}
@@ -314,117 +323,72 @@ export const BrowseLabsItems: React.FC = () => {
           </div>
         </div>
 
-        {/* Schedule Picker ONLY for Equipment */}
+        {/* Schedule Picker ONLY for Equipment — strictly student's own section schedules! */}
         {activeTab === 'equipment' && selectedLab && (
           <div className="p-4 rounded-2xl bg-sky-50/60 border border-sky-100 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold text-sky-800 flex items-center gap-1.5">
                 <CalendarDays className="w-4 h-4 text-sky-500" />
-                Step 2: Pick Your Session or Time Window (Live availability updates per time slot!)
+                Step 2: Your Scheduled Borrowing Time ({user?.program_section})
               </div>
-              <div className="inline-flex rounded-lg bg-white border border-sky-200 p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('session')}
-                  className={`px-2.5 py-1 rounded-md transition ${scheduleMode === 'session' ? 'bg-sky-500 text-white' : 'text-slate-600'
-                    }`}
-                >
-                  Class Session
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('custom')}
-                  className={`px-2.5 py-1 rounded-md transition ${scheduleMode === 'custom' ? 'bg-sky-500 text-white' : 'text-slate-600'
-                    }`}
-                >
-                  Practice / Individual
-                </button>
-              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                Showing only class schedules posted by instructors for your section
+              </span>
             </div>
 
-            {scheduleMode === 'session' ? (
-              selectedLab.sessions.length === 0 ? (
-                <div className="text-xs text-slate-500">
-                  No class sessions posted for this lab yet. Switch to <strong>Practice / Individual</strong> to pick any
-                  time within operating hours ({formatHHMM(selectedLab.operating_open)} –{' '}
-                  {formatHHMM(selectedLab.operating_close)}).
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {selectedLab.sessions.map((ses) => {
-                      const active = ses.id === selectedSessionId;
-                      return (
-                        <button
-                          key={ses.id}
-                          type="button"
-                          onClick={() => handleChooseSession(ses)}
-                          className={`p-3 rounded-xl border text-left transition ${active
-                              ? 'bg-white border-sky-500 ring-2 ring-sky-100'
-                              : 'bg-white/70 border-sky-100 hover:border-sky-300'
-                            }`}
-                        >
-                          <div className="text-xs font-extrabold text-slate-900">{ses.subject}</div>
-                          <div className="text-[11px] text-sky-700 font-semibold">{ses.section}</div>
-                          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-sky-500" />
-                            {ses.day_of_week} • {formatHHMM(ses.start_time)} – {formatHHMM(ses.end_time)}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <label className="font-semibold text-slate-700">Session Date:</label>
-                    <input
-                      type="date"
-                      value={selectedDate}
-                      onChange={(e) => setSelectedDate(e.target.value)}
-                      className="px-3 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-semibold"
-                    />
-                    {activeWindow && (
-                      <span className="text-sky-700 font-semibold">
-                        Return deadline: Session end + {selectedLab.return_buffer_minutes} mins buffer
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )
+            {selectedLab.sessions.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-white border border-sky-200 text-xs text-slate-600 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                <span>
+                  No laboratory class schedules have been posted yet for <strong>{user?.program_section}</strong> in{' '}
+                  <strong>{selectedLab.name}</strong>. Once your instructor adds your class schedule, your scheduled
+                  borrowing time will appear here.
+                </span>
+              </div>
             ) : (
-              <div className="flex flex-wrap items-end gap-3 text-xs">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Date</label>
+              <div className="space-y-2.5">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {selectedLab.sessions.map((ses) => {
+                    const active = ses.id === selectedSessionId;
+                    return (
+                      <button
+                        key={ses.id}
+                        type="button"
+                        onClick={() => handleChooseSession(ses)}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          active
+                            ? 'bg-white border-sky-500 ring-2 ring-sky-100'
+                            : 'bg-white/70 border-sky-100 hover:border-sky-300'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-900">{ses.subject}</div>
+                        <div className="text-[11px] text-sky-700 font-semibold">{ses.section}</div>
+                        <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-sky-500" />
+                          {ses.day_of_week} • {formatHHMM(ses.start_time)} – {formatHHMM(ses.end_time)}
+                        </div>
+                        {ses.instructor_name && (
+                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                            Instructor: {ses.instructor_name}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="font-semibold text-slate-700">Class Date ({selectedSession?.day_of_week}):</label>
                   <input
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-sky-200 bg-white"
+                    className="px-3 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-semibold"
                   />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Start Time</label>
-                  <input
-                    type="time"
-                    min={selectedLab.operating_open}
-                    max={selectedLab.operating_close}
-                    value={customStart}
-                    onChange={(e) => setCustomStart(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-sky-200 bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">End Time</label>
-                  <input
-                    type="time"
-                    min={selectedLab.operating_open}
-                    max={selectedLab.operating_close}
-                    value={customEnd}
-                    onChange={(e) => setCustomEnd(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-sky-200 bg-white"
-                  />
-                </div>
-                <div className="text-[11px] text-sky-700 font-medium pb-1.5">
-                  Operating Hours: {formatHHMM(selectedLab.operating_open)} – {formatHHMM(selectedLab.operating_close)}
+                  {activeWindow && (
+                    <span className="text-sky-700 font-semibold">
+                      Return deadline: Class end + {selectedLab.return_buffer_minutes} mins buffer
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -506,12 +470,12 @@ export const BrowseLabsItems: React.FC = () => {
                     <Info className="w-3.5 h-3.5" /> Info
                   </button>
                   <button
-                    disabled={isRestricted || outForSlot}
+                    disabled={outForSlot || (item.item_type === 'equipment' && !selectedSession)}
                     onClick={() => openRequestModal(item)}
                     className="flex-1 py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold transition"
                   >
-                    {isRestricted
-                      ? user?.eligibility_status
+                    {item.item_type === 'equipment' && !selectedSession
+                      ? 'No Class Schedule Yet'
                       : outForSlot
                         ? 'Unavailable in Slot'
                         : item.item_type === 'equipment'
@@ -587,8 +551,8 @@ export const BrowseLabsItems: React.FC = () => {
             {feedback && (
               <div
                 className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${feedback.type === 'ok'
-                    ? 'bg-sky-50 text-sky-900 border border-sky-200'
-                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  ? 'bg-sky-50 text-sky-900 border border-sky-200'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200'
                   }`}
               >
                 {feedback.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}

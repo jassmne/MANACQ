@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest, getToken, setToken } from '../lib/api';
-import { SchoolWidePolicy, User } from '../types';
+import { User } from '../types';
 
 interface AssignedLabBrief {
   id: number;
@@ -9,13 +9,12 @@ interface AssignedLabBrief {
   building: string;
   room: string;
   lab_type: string;
-  member_role: 'primary' | 'co_in_charge';
+  department?: string;
 }
 
 interface AuthContextValue {
   user: User | null;
   assignedLabs: AssignedLabBrief[];
-  policy: SchoolWidePolicy | null;
   loading: boolean;
   sessionWarning: boolean;
   refreshUser: () => Promise<void>;
@@ -33,7 +32,6 @@ const WARN_BEFORE_MS = 2 * 60 * 1000; // warn 2 minutes before timeout
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [assignedLabs, setAssignedLabs] = useState<AssignedLabBrief[]>([]);
-  const [policy, setPolicy] = useState<SchoolWidePolicy | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionWarning, setSessionWarning] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
@@ -61,7 +59,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = await apiRequest('/api/auth/me');
       setUser(data.user);
       setAssignedLabs(data.assigned_labs || []);
-      setPolicy(data.warning_policy || null);
     } catch {
       setToken(null);
       setUser(null);
@@ -125,7 +122,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         assignedLabs,
-        policy,
         loading,
         sessionWarning,
         refreshUser,
