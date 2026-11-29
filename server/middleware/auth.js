@@ -17,7 +17,7 @@ function signToken(user) {
   );
 }
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) {
@@ -26,13 +26,12 @@ function authenticate(req, res, next) {
 
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    const user = db
-      .prepare(
-        `SELECT id, role, full_name, email, student_id, employee_id, program_section, department,
-                is_verified, warning_count, eligibility_status, restricted_until, created_at
-         FROM users WHERE id = ?`
-      )
-      .get(payload.sub);
+    const user = await db.get(
+      `SELECT id, role, full_name, email, student_id, employee_id, program_section, department,
+              is_verified, created_at
+       FROM users WHERE id = ?`,
+      payload.sub
+    );
 
     if (!user) {
       return res.status(401).json({ error: 'Account no longer exists.' });
@@ -57,21 +56,25 @@ function requireRole(role) {
 }
 
 function requireLabAccess(paramName = 'labId') {
-  return (req, res, next) => {
-    if (!req.user || req.user.role !== 'instructor') {
-      return res.status(403).json({ error: 'Instructor access required.' });
+  return async (req, res, next) => {
+    try {
+      if (!req.user || req.user.role !== 'instructor') {
+        return res.status(403).json({ error: 'Instructor access required.' });
+      }
+      const labId = Number(req.params[paramName] || req.body.lab_id || req.query.lab_id);
+      if (!labId) {
+        return res.status(400).json({ error: 'Valid laboratory ID is required.' });
+      }
+      const membership = await getInstructorMembership(req.user.id, labId);
+      if (!membership) {
+        return res.status(403).json({ error: 'Access denied: You can only manage laboratories under your College / Department.' });
+      }
+      req.labMembership = membership;
+      req.labId = labId;
+      next();
+    } catch (err) {
+      next(err);
     }
-    const labId = Number(req.params[paramName] || req.body.lab_id || req.query.lab_id);
-    if (!labId) {
-      return res.status(400).json({ error: 'Valid laboratory ID is required.' });
-    }
-    const membership = getInstructorMembership(req.user.id, labId);
-    if (!membership) {
-      return res.status(403).json({ error: 'Access denied: You can only manage laboratories under your College / Department.' });
-    }
-    req.labMembership = membership;
-    req.labId = labId;
-    next();
   };
 }
 

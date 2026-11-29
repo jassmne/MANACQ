@@ -1,23 +1,5 @@
 const { db, runTransaction } = require('../db');
 
-function getSchoolWidePolicy() {
-  const rows = db.prepare(`SELECT key, value FROM system_settings WHERE key LIKE 'warning_%'`).all();
-  const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  const restrictionThreshold = Number(map.warning_restriction_threshold || 3);
-  const banThreshold = Number(map.warning_ban_threshold || 5);
-  const restrictionDays = Number(map.warning_restriction_days || 7);
-
-  return {
-    scope: 'School-Wide',
-    restriction_threshold: restrictionThreshold,
-    ban_threshold: banThreshold,
-    restriction_days: restrictionDays,
-    description: `Warnings are tracked school-wide across all CHMSU laboratories. Reaching ${restrictionThreshold} active warnings places a student under Temporary Restriction (${restrictionDays} days) across every laboratory; reaching ${banThreshold} active warnings results in a School-Wide Ban until warnings are formally cleared by the issuing Lab In-charge.`,
-  };
-}
-
-const SCHOOL_WIDE_POLICY = getSchoolWidePolicy();
-
 function computeStockStatus(item) {
   const avail = Number(item.available_qty ?? 0);
   const reorder = Number(item.reorder_level ?? 0);
@@ -37,10 +19,6 @@ function minutesToHHMM(totalMins) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-/**
- * Validates that a borrowing/session time window fits inside the laboratory's operating hours
- * INCLUDING the post-session return buffer (end_time + return_buffer_minutes <= operating_close).
- */
 function isWithinOperatingHours(startIso, endIso, operatingOpen, operatingClose, returnBufferMinutes = 0) {
   const start = new Date(startIso);
   const end = new Date(endIso);
@@ -75,10 +53,6 @@ function isWithinOperatingHours(startIso, endIso, operatingOpen, operatingClose,
   return { valid: true };
 }
 
-/**
- * Computes pickup_opens_at = MAX(window_start - pickup_window_before_minutes, lab opening time on that day).
- * Ensures the pickup window NEVER opens before the laboratory's opening time.
- */
 function computeClampedPickupOpensIso(windowStartIso, pickupBeforeMinutes, operatingOpen) {
   const startD = new Date(windowStartIso);
   const [openH, openM] = String(operatingOpen || '07:00').split(':').map(Number);
@@ -113,7 +87,6 @@ function studentCanAccessLab(student, lab) {
   if (!labCollege) return true;
   if (studentCollege === labCollege) return true;
 
-  // BSEd-Science students may access both COED and CAS science labs
   const prog = String(student.program_section || '').toUpperCase();
   if (prog.startsWith('BSED-SCIENCE') && labCollege === 'College of Arts and Sciences (CAS)') {
     return true;
@@ -136,11 +109,8 @@ function getEffectiveMaxQty(item, labDefaultMaxQty = 5) {
   return Number(item.max_qty_per_request || labDefaultMaxQty || 5);
 }
 
-/**
- * REAL DATABASE TIME-OVERLAP AVAILABILITY RULE
- */
-function getTimeWindowAvailability(itemId, windowStartIso, windowEndIso, excludeRequestId = null) {
-  const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(Number(itemId));
+async function getTimeWindowAvailability(itemId, windowStartIso, windowEndIso, excludeRequestId = null) {
+  const item = await db.get('SELECT * FROM inventory_items WHERE id = ?', Number(itemId));
   if (!item || !item.is_active || item.condition === 'Unavailable') {
     return { capacity: 0, reserved_in_window: 0, available_for_window: 0 };
   }
@@ -166,19 +136,18 @@ function getTimeWindowAvailability(itemId, windowStartIso, windowEndIso, exclude
     params.push(Number(excludeRequestId));
   }
 
-  const row = db
-    .prepare(
-      `SELECT COALESCE(SUM(quantity - COALESCE(returned_qty, 0)), 0) AS overlapping_qty
-       FROM borrow_requests
-       WHERE item_id = ?
-         AND request_type = 'equipment'
-         AND status IN ('Approved', 'Released', 'Overdue')
-         AND window_start IS NOT NULL
-         AND window_end IS NOT NULL
-         AND window_start < ?
-         AND COALESCE(return_deadline_at, window_end) > ?${excludeSql}`
-    )
-    .get(...params);
+  const row = await db.get(
+    `SELECT COALESCE(SUM(quantity - COALESCE(returned_qty, 0)), 0) AS overlapping_qty
+     FROM borrow_requests
+     WHERE item_id = ?
+       AND request_type = 'equipment'
+       AND status IN ('Approved', 'Released', 'Overdue')
+       AND window_start IS NOT NULL
+       AND window_end IS NOT NULL
+       AND window_start < ?
+       AND COALESCE(return_deadline_at, window_end) > ?${excludeSql}`,
+    ...params
+  );
 
   const reservedInWindow = Number(row?.overlapping_qty || 0);
   const availableForWindow = Math.max(0, capacity - reservedInWindow);
@@ -190,33 +159,28 @@ function getTimeWindowAvailability(itemId, windowStartIso, windowEndIso, exclude
   };
 }
 
-function syncEquipmentLiveAvailability(itemId) {
-  const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(Number(itemId));
+async function syncEquipmentLiveAvailability(itemId) {
+  const item = await db.get('SELECT * FROM inventory_items WHERE id = ?', Number(itemId));
   if (!item || item.item_type !== 'equipment') return;
 
   const capacity = Math.max(0, Number(item.total_qty || 0) - Number(item.unavailable_qty || 0));
-  const outRow = db
-    .prepare(
-      `SELECT COALESCE(SUM(quantity - COALESCE(returned_qty, 0)), 0) AS currently_out
-       FROM borrow_requests
-       WHERE item_id = ?
-         AND request_type = 'equipment'
-         AND status IN ('Released', 'Overdue')`
-    )
-    .get(Number(itemId));
-
-  const liveAvail = Math.max(0, capacity - Number(outRow?.currently_out || 0));
-  db.prepare(`UPDATE inventory_items SET available_qty = ?, updated_at = datetime('now') WHERE id = ?`).run(
-    liveAvail,
+  const outRow = await db.get(
+    `SELECT COALESCE(SUM(quantity - COALESCE(returned_qty, 0)), 0) AS currently_out
+     FROM borrow_requests
+     WHERE item_id = ?
+       AND request_type = 'equipment'
+       AND status IN ('Released', 'Overdue')`,
     Number(itemId)
   );
+
+  const liveAvail = Math.max(0, capacity - Number(outRow?.currently_out || 0));
+  await db.run(`UPDATE inventory_items SET available_qty = ?, updated_at = datetime('now') WHERE id = ?`, liveAvail, Number(itemId));
 }
 
-function logAudit({ labId = null, user, action, entityType, entityId = '', details = '' }) {
-  db.prepare(
+async function logAudit({ labId = null, user, action, entityType, entityId = '', details = '' }) {
+  await db.run(
     `INSERT INTO audit_logs (lab_id, user_id, user_name, user_role, action, entity_type, entity_id, details)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     labId,
     user ? user.id : null,
     user ? user.full_name : 'System',
@@ -228,41 +192,41 @@ function logAudit({ labId = null, user, action, entityType, entityId = '', detai
   );
 }
 
-function createNotification({ userId, title, message, category = 'system', link = '' }) {
-  db.prepare(
+async function createNotification({ userId, title, message, category = 'system', link = '' }) {
+  await db.run(
     `INSERT INTO notifications (user_id, title, message, category, link)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(userId, title, message, category, link);
+     VALUES (?, ?, ?, ?, ?)`,
+    userId,
+    title,
+    message,
+    category,
+    link
+  );
 }
 
-function notifyLabInstructors(labId, { title, message, category = 'lab', link = '', excludeUserId = null }) {
-  const lab = db.prepare('SELECT id, department FROM laboratories WHERE id = ?').get(Number(labId));
+async function notifyLabInstructors(labId, { title, message, category = 'lab', link = '', excludeUserId = null }) {
+  const lab = await db.get('SELECT id, department FROM laboratories WHERE id = ?', Number(labId));
   if (!lab) return;
-  const instructors = db
-    .prepare(`SELECT id, role, department FROM users WHERE role = 'instructor' AND is_verified = 1`)
-    .all()
-    .filter((u) => instructorCanAccessLab(u, lab));
+  const allInst = await db.all(`SELECT id, role, department FROM users WHERE role = 'instructor' AND is_verified = 1`);
+  const instructors = allInst.filter((u) => instructorCanAccessLab(u, lab));
 
   for (const inst of instructors) {
     if (excludeUserId && inst.id === excludeUserId) continue;
-    createNotification({ userId: inst.id, title, message, category, link });
+    await createNotification({ userId: inst.id, title, message, category, link });
   }
 }
 
-function getInstructorLabIds(instructorId) {
-  const instructor = db.prepare('SELECT id, role, department FROM users WHERE id = ?').get(instructorId);
+async function getInstructorLabIds(instructorId) {
+  const instructor = await db.get('SELECT id, role, department FROM users WHERE id = ?', instructorId);
   if (!instructor || instructor.role !== 'instructor') return [];
-  return db
-    .prepare(`SELECT id, department FROM laboratories ORDER BY name ASC`)
-    .all()
-    .filter((lab) => instructorCanAccessLab(instructor, lab))
-    .map((lab) => lab.id);
+  const labs = await db.all(`SELECT id, department FROM laboratories ORDER BY name ASC`);
+  return labs.filter((lab) => instructorCanAccessLab(instructor, lab)).map((lab) => lab.id);
 }
 
-function getInstructorMembership(instructorId, labId) {
-  const instructor = db.prepare('SELECT id, role, department FROM users WHERE id = ?').get(instructorId);
+async function getInstructorMembership(instructorId, labId) {
+  const instructor = await db.get('SELECT id, role, department FROM users WHERE id = ?', instructorId);
   if (!instructor || instructor.role !== 'instructor') return undefined;
-  const lab = db.prepare(`SELECT id, department FROM laboratories WHERE id = ?`).get(Number(labId));
+  const lab = await db.get(`SELECT id, department FROM laboratories WHERE id = ?`, Number(labId));
   if (!lab || !instructorCanAccessLab(instructor, lab)) return undefined;
   return {
     instructor_id: instructor.id,
@@ -273,84 +237,42 @@ function getInstructorMembership(instructorId, labId) {
   };
 }
 
-function recalculateStudentEligibility(studentId) {
-  const policy = getSchoolWidePolicy();
-  const row = db
-    .prepare(`SELECT COUNT(*) AS active_count FROM student_warnings WHERE student_id_fk = ? AND status = 'Active'`)
-    .get(studentId);
-
-  const activeCount = Number(row?.active_count || 0);
-  let status = 'Eligible';
-  let restrictedUntil = null;
-
-  if (activeCount >= policy.ban_threshold) {
-    status = 'Banned';
-  } else if (activeCount >= policy.restriction_threshold) {
-    status = 'Temporarily Restricted';
-    const existing = db.prepare('SELECT restricted_until FROM users WHERE id = ?').get(studentId);
-    if (existing?.restricted_until && new Date(existing.restricted_until) > new Date()) {
-      restrictedUntil = existing.restricted_until;
-    } else {
-      const until = new Date(Date.now() + policy.restriction_days * 24 * 60 * 60 * 1000);
-      restrictedUntil = until.toISOString();
-    }
-  }
-
-  db.prepare(
-    `UPDATE users
-     SET warning_count = ?, eligibility_status = ?, restricted_until = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(activeCount, status, restrictedUntil, studentId);
-
-  return { activeCount, status, restrictedUntil };
-}
-
-function recalculateAllStudentsEligibility() {
-  const students = db.prepare(`SELECT id FROM users WHERE role = 'student'`).all();
-  for (const s of students) {
-    recalculateStudentEligibility(s.id);
-  }
-}
-
 function generateCode(prefix) {
   const yr = new Date().getFullYear();
   const rand = Math.floor(10000 + Math.random() * 90000);
   return `${prefix}-${yr}-${rand}`;
 }
 
-function sweepAutomaticStatuses() {
+async function sweepAutomaticStatuses() {
   const nowIso = new Date().toISOString();
 
-  runTransaction(() => {
-    const expiredReqs = db
-      .prepare(
-        `SELECT r.*, i.name AS item_name, i.available_qty, l.name AS lab_name
-         FROM borrow_requests r
-         JOIN inventory_items i ON i.id = r.item_id
-         JOIN laboratories l ON l.id = r.lab_id
-         WHERE r.status = 'Approved'
-           AND r.request_type = 'equipment'
-           AND r.pickup_expires_at IS NOT NULL
-           AND r.pickup_expires_at < ?`
-      )
-      .all(nowIso);
+  await runTransaction(async () => {
+    const expiredReqs = await db.all(
+      `SELECT r.*, i.name AS item_name, i.available_qty, l.name AS lab_name
+       FROM borrow_requests r
+       JOIN inventory_items i ON i.id = r.item_id
+       JOIN laboratories l ON l.id = r.lab_id
+       WHERE r.status = 'Approved'
+         AND r.request_type = 'equipment'
+         AND r.pickup_expires_at IS NOT NULL
+         AND r.pickup_expires_at < ?`,
+      nowIso
+    );
 
     for (const req of expiredReqs) {
-      const updated = db
-        .prepare(
-          `UPDATE borrow_requests
-           SET status = 'Expired', updated_at = datetime('now'), version = version + 1
-           WHERE id = ? AND status = 'Approved'`
-        )
-        .run(req.id);
+      const updated = await db.run(
+        `UPDATE borrow_requests
+         SET status = 'Expired', updated_at = datetime('now'), version = version + 1
+         WHERE id = ? AND status = 'Approved'`,
+        req.id
+      );
 
       if (updated.changes > 0) {
-        syncEquipmentLiveAvailability(req.item_id);
+        await syncEquipmentLiveAvailability(req.item_id);
 
-        db.prepare(
+        await db.run(
           `INSERT INTO stock_movements (item_id, lab_id, movement_type, qty_change, previous_qty, new_qty, reason, reference_id)
-           VALUES (?, ?, 'Unreserved', ?, ?, ?, 'Reservation auto-expired after pickup grace period', ?)`
-        ).run(
+           VALUES (?, ?, 'Unreserved', ?, ?, ?, 'Reservation auto-expired after pickup grace period', ?)`,
           req.item_id,
           req.lab_id,
           Number(req.quantity),
@@ -359,7 +281,7 @@ function sweepAutomaticStatuses() {
           req.request_code
         );
 
-        logAudit({
+        await logAudit({
           labId: req.lab_id,
           user: null,
           action: 'AUTO_EXPIRE_REQUEST',
@@ -368,7 +290,7 @@ function sweepAutomaticStatuses() {
           details: `Reservation expired for ${req.item_name} (qty ${req.quantity}, ${req.session_label || 'scheduled slot'}); slot released.`,
         });
 
-        createNotification({
+        await createNotification({
           userId: req.student_id_fk,
           title: 'Reservation Expired',
           message: `Your approved reservation ${req.request_code} for ${req.item_name} (${req.lab_name}) expired after the pickup grace period.`,
@@ -378,31 +300,29 @@ function sweepAutomaticStatuses() {
       }
     }
 
-    const overdueReqs = db
-      .prepare(
-        `SELECT r.*, i.name AS item_name, l.name AS lab_name, u.full_name AS student_name, u.student_id AS student_code
-         FROM borrow_requests r
-         JOIN inventory_items i ON i.id = r.item_id
-         JOIN laboratories l ON l.id = r.lab_id
-         JOIN users u ON u.id = r.student_id_fk
-         WHERE r.status = 'Released'
-           AND r.request_type = 'equipment'
-           AND r.return_deadline_at IS NOT NULL
-           AND r.return_deadline_at < ?`
-      )
-      .all(nowIso);
+    const overdueReqs = await db.all(
+      `SELECT r.*, i.name AS item_name, l.name AS lab_name, u.full_name AS student_name, u.student_id AS student_code
+       FROM borrow_requests r
+       JOIN inventory_items i ON i.id = r.item_id
+       JOIN laboratories l ON l.id = r.lab_id
+       JOIN users u ON u.id = r.student_id_fk
+       WHERE r.status = 'Released'
+         AND r.request_type = 'equipment'
+         AND r.return_deadline_at IS NOT NULL
+         AND r.return_deadline_at < ?`,
+      nowIso
+    );
 
     for (const req of overdueReqs) {
-      const updated = db
-        .prepare(
-          `UPDATE borrow_requests
-           SET status = 'Overdue', updated_at = datetime('now'), version = version + 1
-           WHERE id = ? AND status = 'Released'`
-        )
-        .run(req.id);
+      const updated = await db.run(
+        `UPDATE borrow_requests
+         SET status = 'Overdue', updated_at = datetime('now'), version = version + 1
+         WHERE id = ? AND status = 'Released'`,
+        req.id
+      );
 
       if (updated.changes > 0) {
-        logAudit({
+        await logAudit({
           labId: req.lab_id,
           user: null,
           action: 'AUTO_MARK_OVERDUE',
@@ -411,7 +331,7 @@ function sweepAutomaticStatuses() {
           details: `Student ${req.student_name} (${req.student_code}) marked Overdue for ${req.item_name} (past session end + return buffer).`,
         });
 
-        createNotification({
+        await createNotification({
           userId: req.student_id_fk,
           title: 'Equipment Return Overdue',
           message: `${req.item_name} (${req.request_code}) from ${req.lab_name} is now OVERDUE (past session end + buffer). Please return it immediately.`,
@@ -419,7 +339,7 @@ function sweepAutomaticStatuses() {
           link: '/student/history',
         });
 
-        notifyLabInstructors(req.lab_id, {
+        await notifyLabInstructors(req.lab_id, {
           title: 'Equipment Overdue Alert',
           message: `${req.student_name} (${req.student_code}) has not returned ${req.item_name} (${req.request_code}) past the return deadline.`,
           category: 'overdue',
@@ -431,8 +351,6 @@ function sweepAutomaticStatuses() {
 }
 
 module.exports = {
-  SCHOOL_WIDE_POLICY,
-  getSchoolWidePolicy,
   computeStockStatus,
   timeToMinutes,
   minutesToHHMM,
@@ -450,8 +368,6 @@ module.exports = {
   notifyLabInstructors,
   getInstructorLabIds,
   getInstructorMembership,
-  recalculateStudentEligibility,
-  recalculateAllStudentsEligibility,
   generateCode,
   sweepAutomaticStatuses,
 };

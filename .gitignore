@@ -8,4 +8,8 @@ server/data/*.db-wal
 server/uploads/*
 !server/uploads/.gitkeep
 .env
+.vercel
 *.log
+
+.vercel
+.env*
