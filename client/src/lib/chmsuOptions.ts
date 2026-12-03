@@ -1,42 +1,131 @@
 export const CHMSU_COLLEGES_DEPARTMENTS = [
   'College of Arts and Sciences (CAS)',
+  'College of Business Management and Accountancy (CBMA)',
   'College of Computer Studies (CCS)',
+  'College of Education (COED)',
   'College of Engineering (COE)',
   'College of Industrial Technology (CIT)',
-  'College of Education (COED)',
-  'Department of Chemistry & Physics',
-  'Department of Electronics & Electrical Engineering',
 ];
 
 export const CHMSU_PROGRAMS = [
-  { code: 'BSIT', label: 'BS Information Technology (BSIT)', college: 'College of Computer Studies (CCS)' },
-  { code: 'BSIS', label: 'BS Information Systems (BSIS)', college: 'College of Computer Studies (CCS)' },
-  { code: 'BSCS', label: 'BS Computer Science (BSCS)', college: 'College of Computer Studies (CCS)' },
-  { code: 'BS Chemistry', label: 'BS Chemistry', college: 'College of Arts and Sciences (CAS)' },
-  { code: 'BS Biology', label: 'BS Biology', college: 'College of Arts and Sciences (CAS)' },
-  { code: 'BS Applied Physics', label: 'BS Applied Physics', college: 'College of Arts and Sciences (CAS)' },
-  { code: 'BSCE', label: 'BS Civil Engineering (BSCE)', college: 'College of Engineering (COE)' },
-  { code: 'BSEE', label: 'BS Electrical Engineering (BSEE)', college: 'College of Engineering (COE)' },
-  { code: 'BSECE', label: 'BS Electronics Engineering (BSECE)', college: 'College of Engineering (COE)' },
-  { code: 'BSME', label: 'BS Mechanical Engineering (BSME)', college: 'College of Engineering (COE)' },
-  { code: 'BSIndTech', label: 'BS Industrial Technology (BSIndTech)', college: 'College of Industrial Technology (CIT)' },
-  { code: 'BS Food Tech', label: 'BS Food Technology', college: 'College of Industrial Technology (CIT)' },
-  { code: 'BSEd-Science', label: 'Bachelor of Secondary Education — Science', college: 'College of Education (COED)' },
+  // College of Arts and Sciences (CAS)
+  {
+    code: 'BS Psychology',
+    label: 'Bachelor of Science in Psychology',
+    college: 'College of Arts and Sciences (CAS)',
+  },
+  {
+    code: 'BA Social Science',
+    label: 'Bachelor of Arts in Social Science',
+    college: 'College of Arts and Sciences (CAS)',
+  },
+
+  // College of Business Management and Accountancy (CBMA)
+  {
+    code: 'BSHM',
+    label: 'Bachelor of Science in Hospitality Management',
+    college: 'College of Business Management and Accountancy (CBMA)',
+  },
+
+  // College of Computer Studies (CCS)
+  {
+    code: 'BSIS',
+    label: 'Bachelor of Science in Information Systems (BSIS)',
+    college: 'College of Computer Studies (CCS)',
+  },
+
+  // College of Education (COED)
+  {
+    code: 'BECEd',
+    label: 'Bachelor of Early Childhood Education',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BPEd',
+    label: 'Bachelor of Physical Education',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BSEd-English',
+    label: 'Bachelor of Secondary Education — Major in English',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BSEd-Filipino',
+    label: 'Bachelor of Secondary Education — Major in Filipino',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BSEd-Mathematics',
+    label: 'Bachelor of Secondary Education — Major in Mathematics',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BSEd-Science',
+    label: 'Bachelor of Secondary Education — Major in Science',
+    college: 'College of Education (COED)',
+  },
+  {
+    code: 'BSNEd',
+    label: 'Bachelor of Special Needs Education',
+    college: 'College of Education (COED)',
+  },
+
+  // College of Engineering (COE)
+  {
+    code: 'BSCE',
+    label: 'Bachelor of Science in Civil Engineering (BSCE)',
+    college: 'College of Engineering (COE)',
+  },
+
+  // College of Industrial Technology (CIT)
+  {
+    code: 'BIT-ADT',
+    label: 'Bachelor of Industrial Technology — Major in Architectural Drafting Technology',
+    college: 'College of Industrial Technology (CIT)',
+  },
+  {
+    code: 'BIT-AT',
+    label: 'Bachelor of Industrial Technology — Major in Automotive Technology',
+    college: 'College of Industrial Technology (CIT)',
+  },
 ];
+
+export const CHMSU_PROGRAM_GROUPS = CHMSU_COLLEGES_DEPARTMENTS.map((college) => ({
+  college,
+  programs: CHMSU_PROGRAMS.filter((p) => p.college === college),
+})).filter((group) => group.programs.length > 0);
 
 export function getCollegeForProgram(programOrSection?: string | null): string {
   const value = String(programOrSection || '').trim().toUpperCase();
   if (!value) return '';
-  if (value.startsWith('BSIT') || value.startsWith('BSIS') || value.startsWith('BSCS')) {
+
+  // Exact match by configured program code prefix first
+  for (const prog of CHMSU_PROGRAMS) {
+    if (value.startsWith(prog.code.toUpperCase())) {
+      return prog.college;
+    }
+  }
+
+  if (value.startsWith('BSIS')) {
     return 'College of Computer Studies (CCS)';
   }
-  if (value.startsWith('BSCE') || value.startsWith('BSEE') || value.startsWith('BSECE') || value.startsWith('BSME')) {
+  if (value.startsWith('BSHM') || value.includes('HOSPITALITY')) {
+    return 'College of Business Management and Accountancy (CBMA)';
+  }
+  if (value.startsWith('BSCE') || value.includes('CIVIL ENGINEERING')) {
     return 'College of Engineering (COE)';
   }
-  if (value.startsWith('BSINDTECH') || value.startsWith('BS FOOD TECH') || value.startsWith('BSFT')) {
+  if (value.startsWith('BIT') || value.includes('INDUSTRIAL TECHNOLOGY')) {
     return 'College of Industrial Technology (CIT)';
   }
-  if (value.startsWith('BSED') || value.startsWith('BEED') || value.startsWith('BTLED')) {
+  if (
+    value.startsWith('BSED') ||
+    value.startsWith('BECED') ||
+    value.startsWith('BPED') ||
+    value.startsWith('BSNED') ||
+    value.startsWith('BEED')
+  ) {
     return 'College of Education (COED)';
   }
   return 'College of Arts and Sciences (CAS)';

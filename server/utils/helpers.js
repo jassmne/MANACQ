@@ -73,10 +73,20 @@ function normalizeDepartmentCollege(department) {
 
 function getStudentCollegeFromProgram(programSection) {
   const text = String(programSection || '').trim().toUpperCase();
-  if (/^(BSIT|BSIS|BSCS)\b/.test(text)) return 'College of Computer Studies (CCS)';
-  if (/^(BSCE|BSEE|BSECE|BSME)\b/.test(text)) return 'College of Engineering (COE)';
-  if (/^(BSINDTECH|BS FOOD TECH|BSFT)\b/.test(text)) return 'College of Industrial Technology (CIT)';
-  if (/^(BSED|BEED|BTLED)\b/.test(text)) return 'College of Education (COED)';
+  if (/^BSIS\b/.test(text)) return 'College of Computer Studies (CCS)';
+  if (/^(BSHM|BACHELOR OF SCIENCE IN HOSPITALITY)/.test(text)) {
+    return 'College of Business Management and Accountancy (CBMA)';
+  }
+  if (/^BSCE\b/.test(text)) return 'College of Engineering (COE)';
+  if (/^(BIT-ADT|BIT-AT|BIT\b|BSINDTECH\b)/.test(text)) {
+    return 'College of Industrial Technology (CIT)';
+  }
+  if (/^(BECED|BPED|BSED|BSNED|BEED|BTLED)\b/.test(text)) {
+    return 'College of Education (COED)';
+  }
+  if (/^(BS PSYCHOLOGY|BA SOCIAL SCIENCE)\b/.test(text)) {
+    return 'College of Arts and Sciences (CAS)';
+  }
   return 'College of Arts and Sciences (CAS)';
 }
 

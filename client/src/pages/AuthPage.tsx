@@ -18,7 +18,7 @@ import { apiRequest, ApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import {
   CHMSU_COLLEGES_DEPARTMENTS,
-  CHMSU_PROGRAMS,
+  CHMSU_PROGRAM_GROUPS,
   YEAR_LEVELS,
   SECTIONS,
   getCollegeForProgram,
@@ -678,12 +678,21 @@ export const AuthPage: React.FC = () => {
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                   >
                     <option value="">Select your CHMSU Program...</option>
-                    {CHMSU_PROGRAMS.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.label}
-                      </option>
+                    {CHMSU_PROGRAM_GROUPS.map((group) => (
+                      <optgroup key={group.college} label={group.college}>
+                        {group.programs.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
+                  {program && (
+                    <div className="mt-1.5 px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800">
+                      College Lab Access: <strong>{getCollegeForProgram(program)}</strong>
+                    </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -898,10 +907,14 @@ export const AuthPage: React.FC = () => {
                       className="w-full pl-10 pr-8 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                     >
                       <option value="">Select your CHMSU Program...</option>
-                      {CHMSU_PROGRAMS.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          {p.label}
-                        </option>
+                      {CHMSU_PROGRAM_GROUPS.map((group) => (
+                        <optgroup key={group.college} label={group.college}>
+                          {group.programs.map((p) => (
+                            <option key={p.code} value={p.code}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </div>

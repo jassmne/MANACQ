@@ -143,7 +143,7 @@ export const ProfilePage: React.FC = () => {
                 list="chmsu-program-list"
                 value={programSection}
                 onChange={(e) => setProgramSection(e.target.value)}
-                placeholder="e.g., BSIT 3-A"
+                placeholder="e.g., BSIS 3-A"
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:border-sky-400 outline-none"
               />
               <datalist id="chmsu-program-list">
